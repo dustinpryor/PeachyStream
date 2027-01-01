@@ -162,9 +162,9 @@
 
           <div class="hero-meta">
             <span>Android 7.0+</span>
-            <span>Android TV &amp; D-Pad</span>
+            <span>Android TV &amp; Fire TV</span>
+            <span>Downloader Code: <strong class="meta-code">3297521</strong></span>
             <span id="hero-apk-size">4.1 MB</span>
-            <span>Xtream &amp; M3U</span>
           </div>
         </div>
 
@@ -447,11 +447,21 @@
           </div>
         </div>
 
-        <div class="tv-note">
-          <div>
-            <strong>Installing on Android TV / Google TV?</strong> Sideload via ADB or open the release URL in the Downloader app:
+        <div class="tv-note" id="tv-downloader-card">
+          <div class="tv-downloader-row">
+            <div class="tv-downloader-text">
+              <strong>Installing on Android TV, Google TV, or Fire TV?</strong>
+              <p>Open the <strong>Downloader</strong> app on your TV, enter the short code below, and press Go to grab the latest PeachyStream APK.</p>
+            </div>
+            <div class="downloader-code-box">
+              <span class="downloader-code-value" id="tv-downloader-code">3297521</span>
+              <button type="button" id="copy-downloader-code-btn" class="copy-code-btn" data-copy-code="3297521">Copy Code</button>
+            </div>
           </div>
-          <code>adb install -r PeachyStream-v1.0.9.apk</code>
+          <div class="tv-adb-row">
+            <span>Prefer sideloading via ADB?</span>
+            <code>adb install -r PeachyStream-v1.0.9.apk</code>
+          </div>
         </div>
       </div>
     </section>
@@ -474,7 +484,7 @@
             <a id="release-notes-btn" class="btn btn-secondary" data-release-link href="https://github.com/dustinpryor/PeachyStream/releases/tag/v1.0.9" target="_blank" rel="noopener noreferrer">
               View Release Notes on GitHub
             </a>
-            <div class="release-stats" id="release-stats">4.1 MB &bull; Android 7.0+ &amp; Android TV</div>
+            <div class="release-stats" id="release-stats">4.1 MB &bull; TV Downloader: 3297521 &bull; Android 7.0+ &amp; TV</div>
           </div>
         </div>
       </div>

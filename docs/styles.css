@@ -857,17 +857,20 @@ button {
   font-size: 0.92rem;
 }
 
+.meta-code {
+  color: var(--accent-soft);
+  font-weight: 700;
+}
+
 .tv-note {
   background: var(--bg-surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
-  padding: 18px 22px;
+  padding: 22px 24px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  font-size: 0.92rem;
+  flex-direction: column;
+  gap: 16px;
+  font-size: 0.94rem;
   color: var(--ink-secondary);
 }
 
@@ -875,9 +878,79 @@ button {
   color: var(--ink);
 }
 
+.tv-downloader-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.tv-downloader-text {
+  max-width: 600px;
+}
+
+.tv-downloader-text p {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+}
+
+.downloader-code-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 8px 10px 8px 16px;
+}
+
+.downloader-code-value {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.copy-code-btn {
+  border: 1px solid var(--line-strong);
+  background: var(--bg-surface);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.copy-code-btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--accent);
+}
+
+.copy-code-btn.is-copied {
+  background: rgba(73, 209, 135, 0.16);
+  border-color: var(--live);
+  color: var(--live);
+}
+
+.tv-adb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+}
+
 .tv-note code {
   font-family: var(--font-mono);
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   background: var(--bg);
   color: var(--accent-soft);
   padding: 4px 9px;

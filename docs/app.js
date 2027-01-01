@@ -45,6 +45,37 @@
     });
   });
 
+  // 2b. Copy Downloader code button
+  document.querySelectorAll("[data-copy-code]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = btn.getAttribute("data-copy-code") || "";
+      if (!code) return;
+      const onCopied = () => {
+        const orig = btn.textContent;
+        btn.textContent = "Copied!";
+        btn.classList.add("is-copied");
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.classList.remove("is-copied");
+        }, 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(onCopied).catch(() => {});
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = code;
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+          onCopied();
+        } finally {
+          document.body.removeChild(ta);
+        }
+      }
+    });
+  });
+
   // 3. Hydrate latest release info & APK download links live from GitHub Releases API
   function applyRelease(info) {
     document.querySelectorAll("[data-apk-download]").forEach((el) => {
@@ -66,7 +97,7 @@
     }
     const releaseStats = document.getElementById("release-stats");
     if (releaseStats) {
-      releaseStats.textContent = `${info.sizeLabel} • Android 7.0+ & Android TV • ${info.dateLabel}`;
+      releaseStats.textContent = `${info.sizeLabel} • TV Downloader: 3297521 • ${info.dateLabel}`;
     }
     const heroSize = document.getElementById("hero-apk-size");
     if (heroSize) {
