@@ -24,7 +24,9 @@ data class PlayerSettings(
     val autoSyncPlaylistIntervalHours: Int = 24,
     val autoSyncEpgEnabled: Boolean = false,
     val autoSyncEpgIntervalHours: Int = 12,
-    val liveViewMode: String = "CARDS" // "CARDS" or "GRID"
+    val liveViewMode: String = "CARDS", // "CARDS" or "GRID"
+    val skipDbEnabled: Boolean = true,
+    val autoSkipSegments: Boolean = false
 )
 
 data class SportsHubPreferences(
@@ -47,6 +49,8 @@ class AppPreferences(private val context: Context) {
         val AUTO_SYNC_EPG_ENABLED = booleanPreferencesKey("auto_sync_epg_enabled")
         val AUTO_SYNC_EPG_HOURS = intPreferencesKey("auto_sync_epg_hours")
         val LIVE_VIEW_MODE = stringPreferencesKey("live_view_mode")
+        val SKIP_DB_ENABLED = booleanPreferencesKey("skip_db_enabled")
+        val AUTO_SKIP_SEGMENTS = booleanPreferencesKey("auto_skip_segments")
         val SPORTS_HIDDEN_LEAGUES = stringSetPreferencesKey("sports_hidden_leagues")
         val SPORTS_FAVORITE_LEAGUES = stringSetPreferencesKey("sports_favorite_leagues")
         val SPORTS_FAVORITE_TEAMS = stringSetPreferencesKey("sports_favorite_teams")
@@ -64,7 +68,9 @@ class AppPreferences(private val context: Context) {
             autoSyncPlaylistIntervalHours = (prefs[Keys.AUTO_SYNC_PLAYLIST_HOURS] ?: 24).coerceAtLeast(1),
             autoSyncEpgEnabled = prefs[Keys.AUTO_SYNC_EPG_ENABLED] ?: false,
             autoSyncEpgIntervalHours = (prefs[Keys.AUTO_SYNC_EPG_HOURS] ?: 12).coerceAtLeast(1),
-            liveViewMode = prefs[Keys.LIVE_VIEW_MODE] ?: "CARDS"
+            liveViewMode = prefs[Keys.LIVE_VIEW_MODE] ?: "CARDS",
+            skipDbEnabled = prefs[Keys.SKIP_DB_ENABLED] ?: true,
+            autoSkipSegments = prefs[Keys.AUTO_SKIP_SEGMENTS] ?: false
         )
     }
 
@@ -117,6 +123,14 @@ class AppPreferences(private val context: Context) {
     suspend fun setLiveViewMode(mode: String) {
         val normalized = if (mode.equals("GRID", ignoreCase = true)) "GRID" else "CARDS"
         context.settingsDataStore.edit { it[Keys.LIVE_VIEW_MODE] = normalized }
+    }
+
+    suspend fun setSkipDbEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SKIP_DB_ENABLED] = enabled }
+    }
+
+    suspend fun setAutoSkipSegments(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.AUTO_SKIP_SEGMENTS] = enabled }
     }
 
     suspend fun setLeagueHidden(leagueName: String, hidden: Boolean) {

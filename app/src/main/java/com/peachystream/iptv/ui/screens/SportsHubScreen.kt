@@ -1,8 +1,10 @@
 package com.peachystream.iptv.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +69,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +86,7 @@ import com.peachystream.iptv.data.sports.SportsDateWindow
 import com.peachystream.iptv.data.sports.SportsHubOrganizer
 import com.peachystream.iptv.data.sports.SportsLeague
 import com.peachystream.iptv.data.sports.SportsTeamDirectory
+import com.peachystream.iptv.ui.components.SportsGameQuickActionsDialog
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
 import java.text.SimpleDateFormat
@@ -110,6 +115,7 @@ fun SportsHubScreen(
     var liveOnly by remember { mutableStateOf(false) }
     var selectedDayOffset by remember { mutableIntStateOf(0) }
     var pickingForGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
+    var longPressedGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
     // 5-day strip (-1..+3): start at index 0 so Yesterday, Today, and the next 3 days are immediately visible
     val calendarListState = rememberLazyListState(initialFirstVisibleItemIndex = 0)
@@ -460,11 +466,26 @@ fun SportsHubScreen(
                         isFavoriteTeamGame = isFavTeamGame,
                         isFavoriteLeagueGame = isFavLeagueGame,
                         onWatchPrimary = { ch -> onWatchChannel(ch) },
-                        onOpenChannelPicker = { pickingForGame = item }
+                        onOpenChannelPicker = { pickingForGame = item },
+                        onLongClick = { longPressedGame = item }
                     )
                 }
             }
         }
+    }
+
+    longPressedGame?.let { target ->
+        SportsGameQuickActionsDialog(
+            item = target,
+            favoriteTeams = sportsPreferences.favoriteTeams,
+            favoriteLeagues = sportsPreferences.favoriteLeagues,
+            onWatchPrimary = { ch -> onWatchChannel(ch) },
+            onOpenChannelPicker = { pickingForGame = target },
+            onToggleFavoriteTeam = onToggleFavoriteTeam,
+            onToggleFavoriteLeague = onSetLeagueFavorite,
+            onHideLeague = { league -> onSetLeagueHidden(league, true) },
+            onDismiss = { longPressedGame = null }
+        )
     }
 
     pickingForGame?.let { target ->
@@ -500,15 +521,17 @@ fun SportsHubScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun SportGameCard(
     item: SportGameWithChannels,
     isFavoriteTeamGame: Boolean,
     isFavoriteLeagueGame: Boolean,
     onWatchPrimary: (ChannelEntity) -> Unit,
-    onOpenChannelPicker: () -> Unit
+    onOpenChannelPicker: () -> Unit,
+    onLongClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val game = item.game
     val primary = item.primaryChannel
     val isLive = game.status == GameStatus.LIVE
@@ -520,6 +543,15 @@ private fun SportGameCard(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(18.dp))
+            .combinedClickable(
+                onClick = {
+                    if (primary != null) onWatchPrimary(primary.channel) else onOpenChannelPicker()
+                },
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Column(
             modifier = Modifier

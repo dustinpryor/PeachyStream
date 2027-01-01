@@ -1,8 +1,10 @@
 package com.peachystream.iptv.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,20 +65,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.peachystream.iptv.data.local.ChannelEntity
 import com.peachystream.iptv.data.local.SeriesEpisodeEntity
+import com.peachystream.iptv.data.local.SportsHubPreferences
 import com.peachystream.iptv.data.local.VodItemEntity
+import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.data.remote.VodRichMetadata
 import com.peachystream.iptv.data.search.LiveChannelSearchHit
 import com.peachystream.iptv.data.search.UniversalSearchFilter
 import com.peachystream.iptv.data.search.UniversalSearchResults
 import com.peachystream.iptv.data.sports.GameStatus
 import com.peachystream.iptv.data.sports.SportGameWithChannels
+import com.peachystream.iptv.data.sports.SportsLeague
+import com.peachystream.iptv.ui.components.ChannelQuickActionsDialog
+import com.peachystream.iptv.ui.components.SportsGameQuickActionsDialog
+import com.peachystream.iptv.ui.components.VodQuickActionsDialog
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
 
@@ -86,6 +96,7 @@ fun UniversalSearchScreen(
     query: String,
     results: UniversalSearchResults,
     showBackButton: Boolean,
+    sportsPreferences: SportsHubPreferences = SportsHubPreferences(),
     sportsChannelSearchResults: List<ChannelEntity>,
     selectedSeriesEpisodes: List<SeriesEpisodeEntity>,
     isLoadingEpisodes: Boolean,
@@ -97,9 +108,13 @@ fun UniversalSearchScreen(
     onBack: () -> Unit,
     onEnsureSportsLoaded: () -> Unit,
     onWatchChannel: (ChannelEntity) -> Unit,
+    onOpenCatchup: ((ChannelEntity) -> Unit)? = null,
     onToggleChannelFavorite: (ChannelEntity) -> Unit,
     onSearchSportsPickerChannels: (String) -> Unit,
     onPinSportsChannel: (matchKey: String, channelId: Long) -> Unit,
+    onToggleFavoriteSportsTeam: ((String) -> Unit)? = null,
+    onSetSportsLeagueFavorite: ((SportsLeague, Boolean) -> Unit)? = null,
+    onSetSportsLeagueHidden: ((SportsLeague, Boolean) -> Unit)? = null,
     onLoadEpisodes: (VodItemEntity) -> Unit,
     onLoadVodMetadata: (VodItemEntity) -> Unit,
     onClearVodMetadata: () -> Unit,
@@ -112,6 +127,9 @@ fun UniversalSearchScreen(
     var selectedFilter by remember { mutableStateOf(UniversalSearchFilter.ALL) }
     var selectedVod by remember { mutableStateOf<VodItemEntity?>(null) }
     var pickingForGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
+    var longPressedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
+    var longPressedVod by remember { mutableStateOf<VodItemEntity?>(null) }
+    var longPressedGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -260,7 +278,7 @@ fun UniversalSearchScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Find live channels, currently airing programs, movies, TV shows, teams, and games.",
+                            text = "Find live channels, currently airing programs, movies, TV shows, teams, and games. Press & hold any result for quick actions.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = PeachyColors.TextSecondary
                         )
@@ -330,7 +348,8 @@ fun UniversalSearchScreen(
                             UniversalSportsResultCard(
                                 item = item,
                                 onWatchPrimary = onWatchChannel,
-                                onOpenChannelPicker = { pickingForGame = item }
+                                onOpenChannelPicker = { pickingForGame = item },
+                                onLongClick = { longPressedGame = item }
                             )
                         }
                     }
@@ -348,6 +367,7 @@ fun UniversalSearchScreen(
                             UniversalLiveChannelCard(
                                 hit = hit,
                                 onClick = { onWatchChannel(hit.channel) },
+                                onLongClick = { longPressedChannel = hit.channel },
                                 onToggleFavorite = { onToggleChannelFavorite(hit.channel) }
                             )
                         }
@@ -368,7 +388,8 @@ fun UniversalSearchScreen(
                                     items(visibleMovies, key = { "movie_card_${it.id}" }) { movie ->
                                         UniversalVodPosterCard(
                                             item = movie,
-                                            onClick = { selectedVod = movie }
+                                            onClick = { selectedVod = movie },
+                                            onLongClick = { longPressedVod = movie }
                                         )
                                     }
                                 }
@@ -377,7 +398,8 @@ fun UniversalSearchScreen(
                             items(visibleMovies, key = { "movie_row_${it.id}" }) { movie ->
                                 UniversalVodListRow(
                                     item = movie,
-                                    onClick = { selectedVod = movie }
+                                    onClick = { selectedVod = movie },
+                                    onLongClick = { longPressedVod = movie }
                                 )
                             }
                         }
@@ -398,7 +420,8 @@ fun UniversalSearchScreen(
                                     items(visibleShows, key = { "show_card_${it.id}" }) { show ->
                                         UniversalVodPosterCard(
                                             item = show,
-                                            onClick = { selectedVod = show }
+                                            onClick = { selectedVod = show },
+                                            onLongClick = { longPressedVod = show }
                                         )
                                     }
                                 }
@@ -407,7 +430,8 @@ fun UniversalSearchScreen(
                             items(visibleShows, key = { "show_row_${it.id}" }) { show ->
                                 UniversalVodListRow(
                                     item = show,
-                                    onClick = { selectedVod = show }
+                                    onClick = { selectedVod = show },
+                                    onLongClick = { longPressedVod = show }
                                 )
                             }
                         }
@@ -415,6 +439,48 @@ fun UniversalSearchScreen(
                 }
             }
         }
+    }
+
+    longPressedChannel?.let { channel ->
+        ChannelQuickActionsDialog(
+            channel = channel,
+            onToggleFavorite = { onToggleChannelFavorite(channel) },
+            onWatchLive = { onWatchChannel(channel) },
+            onOpenCatchup = if (channel.catchupDays > 0 && onOpenCatchup != null) {
+                { onOpenCatchup(channel) }
+            } else {
+                null
+            },
+            onDismiss = { longPressedChannel = null }
+        )
+    }
+
+    longPressedVod?.let { item ->
+        VodQuickActionsDialog(
+            item = item,
+            onToggleFavorite = { onToggleVodFavorite(item) },
+            onOpenDetails = { selectedVod = item },
+            onPlayMovie = if (item.vodType == VodType.MOVIE.name) {
+                { fromStart -> onPlayMovie(item, fromStart) }
+            } else {
+                null
+            },
+            onDismiss = { longPressedVod = null }
+        )
+    }
+
+    longPressedGame?.let { target ->
+        SportsGameQuickActionsDialog(
+            item = target,
+            favoriteTeams = sportsPreferences.favoriteTeams,
+            favoriteLeagues = sportsPreferences.favoriteLeagues,
+            onWatchPrimary = onWatchChannel,
+            onOpenChannelPicker = { pickingForGame = target },
+            onToggleFavoriteTeam = onToggleFavoriteSportsTeam,
+            onToggleFavoriteLeague = onSetSportsLeagueFavorite,
+            onHideLeague = onSetSportsLeagueHidden?.let { handler -> { league -> handler(league, true) } },
+            onDismiss = { longPressedGame = null }
+        )
     }
 
     selectedVod?.let { item ->
@@ -512,12 +578,15 @@ private fun SearchSectionHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UniversalSportsResultCard(
     item: SportGameWithChannels,
     onWatchPrimary: (ChannelEntity) -> Unit,
-    onOpenChannelPicker: () -> Unit
+    onOpenChannelPicker: () -> Unit,
+    onLongClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val game = item.game
     val primary = item.primaryChannel
     val isLive = game.status == GameStatus.LIVE
@@ -529,6 +598,15 @@ private fun UniversalSportsResultCard(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = {
+                    if (primary != null) onWatchPrimary(primary.channel) else onOpenChannelPicker()
+                },
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -649,12 +727,15 @@ private fun UniversalSportsResultCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UniversalLiveChannelCard(
     hit: LiveChannelSearchHit,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val channel = hit.channel
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -662,7 +743,13 @@ private fun UniversalLiveChannelCard(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Row(
             modifier = Modifier
@@ -738,18 +825,27 @@ private fun UniversalLiveChannelCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UniversalVodPosterCard(
     item: VodItemEntity,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark),
         modifier = Modifier
             .width(122.dp)
             .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Column {
             Box(
@@ -775,15 +871,22 @@ private fun UniversalVodPosterCard(
                     )
                 }
                 if (item.isFavorite) {
-                    Icon(
-                        imageVector = Icons.Filled.Star,
-                        contentDescription = "Favorite",
-                        tint = PeachyColors.AmberStar,
+                    Surface(
+                        color = PeachyColors.ObsidianBg.copy(alpha = 0.8f),
+                        shape = CircleShape,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
-                            .size(16.dp)
-                    )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = "Favorite",
+                            tint = PeachyColors.AmberStar,
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(13.dp)
+                        )
+                    }
                 }
             }
             Column(modifier = Modifier.padding(8.dp)) {
@@ -811,18 +914,27 @@ private fun UniversalVodPosterCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UniversalVodListRow(
     item: VodItemEntity,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark),
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Row(
             modifier = Modifier

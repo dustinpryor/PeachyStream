@@ -1,7 +1,9 @@
 package com.peachystream.iptv.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +68,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +84,7 @@ import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.data.remote.VodCastMember
 import com.peachystream.iptv.data.remote.VodRichMetadata
 import com.peachystream.iptv.ui.ListFilterState
+import com.peachystream.iptv.ui.components.VodQuickActionsDialog
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
 
@@ -109,6 +114,7 @@ fun VodScreen(
     onCategorySelect: (String) -> Unit,
     onToggleFavoritesOnly: (Boolean) -> Unit,
     onManageCategories: () -> Unit,
+    onHideCategory: ((String) -> Unit)? = null,
     onLoadMore: () -> Unit,
     onLoadEpisodes: (VodItemEntity) -> Unit,
     onPlayMovie: (VodItemEntity, startFromBeginning: Boolean) -> Unit,
@@ -117,6 +123,7 @@ fun VodScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
+    var longPressedVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
 
     val searchQuery = filterState.query
     val selectedCategory = filterState.category
@@ -333,8 +340,9 @@ fun VodScreen(
                                     VodShelfCard(
                                         item = item,
                                         showProgress = true,
-                                        showFavoriteBadge = false,
-                                        onClick = { selectedVod = item }
+                                        showFavoriteBadge = item.isFavorite,
+                                        onClick = { selectedVod = item },
+                                        onLongClick = { longPressedVod = item }
                                     )
                                 }
                             }
@@ -369,7 +377,8 @@ fun VodScreen(
                                         item = item,
                                         showProgress = false,
                                         showFavoriteBadge = true,
-                                        onClick = { selectedVod = item }
+                                        onClick = { selectedVod = item },
+                                        onLongClick = { longPressedVod = item }
                                     )
                                 }
                             }
@@ -393,7 +402,8 @@ fun VodScreen(
                 items(vodItems, key = { it.id }) { item ->
                     VodPosterCard(
                         item = item,
-                        onClick = { selectedVod = item }
+                        onClick = { selectedVod = item },
+                        onLongClick = { longPressedVod = item }
                     )
                 }
                 if (vodItems.size < totalCount) {
@@ -416,6 +426,21 @@ fun VodScreen(
                 }
             }
         }
+    }
+
+    longPressedVod?.let { item ->
+        VodQuickActionsDialog(
+            item = item,
+            onToggleFavorite = { onToggleFavorite(item) },
+            onOpenDetails = { selectedVod = item },
+            onPlayMovie = if (item.vodType == VodType.MOVIE.name) {
+                { fromStart -> onPlayMovie(item, fromStart) }
+            } else {
+                null
+            },
+            onHideCategory = onHideCategory,
+            onDismiss = { longPressedVod = null }
+        )
     }
 
     selectedVod?.let { item ->
@@ -456,13 +481,16 @@ fun VodScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VodShelfCard(
     item: VodItemEntity,
     showProgress: Boolean,
     showFavoriteBadge: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val progress = if (item.durationMs > 0L && item.resumePositionMs > 0L) {
         (item.resumePositionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
@@ -475,7 +503,13 @@ private fun VodShelfCard(
         modifier = Modifier
             .width(126.dp)
             .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Column {
             Box(
@@ -564,18 +598,27 @@ private fun VodShelfCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VodPosterCard(
     item: VodItemEntity,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark),
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Column {
             Box(
@@ -612,6 +655,25 @@ private fun VodPosterCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                    }
+                }
+
+                if (item.isFavorite) {
+                    Surface(
+                        color = PeachyColors.ObsidianBg.copy(alpha = 0.85f),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = "Favorite",
+                            tint = PeachyColors.AmberStar,
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(14.dp)
                         )
                     }
                 }

@@ -77,6 +77,49 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
     }
 
     private val cache = ConcurrentHashMap<String, VodRichMetadata>()
+    private val imdbIdCache = ConcurrentHashMap<String, String>()
+
+    suspend fun resolveImdbId(
+        rawTitle: String,
+        yearHint: String,
+        vodType: VodType,
+        apiKey: String
+    ): String? = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isBlank()) return@withContext null
+
+        val (cleanTitle, parsedYear) = cleanSearchTitle(rawTitle)
+        if (cleanTitle.isBlank()) return@withContext null
+        val year = yearHint.trim().take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }
+            ?: parsedYear
+
+        val cacheKey = "${vodType.name}:${cleanTitle.lowercase()}:${year.orEmpty()}"
+        imdbIdCache[cacheKey]?.let { return@withContext it }
+
+        val isBearerToken = isV4ReadAccessToken(cleanKey)
+        val tmdbId = searchBestMatchId(
+            query = cleanTitle,
+            year = year,
+            vodType = vodType,
+            apiKey = cleanKey,
+            isBearerToken = isBearerToken
+        ) ?: return@withContext null
+
+        val endpoint = if (vodType == VodType.MOVIE) "movie/$tmdbId/external_ids" else "tv/$tmdbId/external_ids"
+        val urlBuilder = StringBuilder("$TMDB_API_BASE/$endpoint")
+        if (!isBearerToken) {
+            urlBuilder.append("?api_key=${enc(cleanKey)}")
+        }
+        val root = runCatching {
+            getJsonObject(urlBuilder.toString(), if (isBearerToken) cleanKey else null)
+        }.getOrNull() ?: return@withContext null
+
+        val imdbId = root["imdb_id"].asStringOrEmpty().trim().takeIf { it.startsWith("tt") }
+        if (imdbId != null) {
+            imdbIdCache[cacheKey] = imdbId
+        }
+        imdbId
+    }
 
     suspend fun fetchVodDetails(
         rawTitle: String,
@@ -109,7 +152,8 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
                 tmdbId = tmdbId,
                 vodType = vodType,
                 apiKey = cleanKey,
-                isBearerToken = isBearerToken
+                isBearerToken = isBearerToken,
+                imdbCacheKey = "${vodType.name}:${cleanTitle.lowercase()}:${year.orEmpty()}"
             )
             if (details != null) {
                 cache[cacheKey] = details
@@ -120,6 +164,7 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
 
     fun clearCache() {
         cache.clear()
+        imdbIdCache.clear()
     }
 
     private fun searchBestMatchId(
@@ -154,14 +199,25 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
         tmdbId: Long,
         vodType: VodType,
         apiKey: String,
-        isBearerToken: Boolean
+        isBearerToken: Boolean,
+        imdbCacheKey: String = ""
     ): VodRichMetadata? {
         val endpoint = if (vodType == VodType.MOVIE) "movie/$tmdbId" else "tv/$tmdbId"
-        val urlBuilder = StringBuilder("$TMDB_API_BASE/$endpoint?language=en-US&append_to_response=credits")
+        val urlBuilder = StringBuilder("$TMDB_API_BASE/$endpoint?language=en-US&append_to_response=credits,external_ids")
         if (!isBearerToken) {
             urlBuilder.append("&api_key=${enc(apiKey)}")
         }
         val root = getJsonObject(urlBuilder.toString(), if (isBearerToken) apiKey else null)
+
+        if (imdbCacheKey.isNotBlank()) {
+            val externalIds = root["external_ids"] as? JsonObject
+            val imdbId = (externalIds?.get("imdb_id")?.asStringOrEmpty() ?: root["imdb_id"].asStringOrEmpty())
+                .trim()
+                .takeIf { it.startsWith("tt") }
+            if (imdbId != null) {
+                imdbIdCache[imdbCacheKey] = imdbId
+            }
+        }
 
         val title = root["title"].asStringOrEmpty()
             .ifBlank { root["name"].asStringOrEmpty() }

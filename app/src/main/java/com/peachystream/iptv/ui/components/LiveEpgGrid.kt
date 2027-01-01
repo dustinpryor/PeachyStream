@@ -1,9 +1,11 @@
 package com.peachystream.iptv.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,8 +55,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -159,6 +163,7 @@ fun LiveEpgGridView(
     onPlayCatchupProgram: (ChannelEntity, CatchupProgram) -> Unit,
     onOpenCatchup: (ChannelEntity) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
+    onChannelLongClick: ((ChannelEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val nowMs = System.currentTimeMillis()
@@ -406,6 +411,7 @@ fun LiveEpgGridView(
                     onWatchLive = { onWatchLive(channel) },
                     onOpenCatchup = { onOpenCatchup(channel) },
                     onToggleFavorite = { onToggleFavorite(channel) },
+                    onChannelLongClick = onChannelLongClick?.let { handler -> { handler(channel) } },
                     onProgramClick = { prog -> selectedEntry = channel to prog }
                 )
             }
@@ -460,6 +466,7 @@ fun LiveEpgGridView(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EpgChannelTimelineRow(
     channel: ChannelEntity,
@@ -473,8 +480,10 @@ private fun EpgChannelTimelineRow(
     onWatchLive: () -> Unit,
     onOpenCatchup: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onChannelLongClick: (() -> Unit)? = null,
     onProgramClick: (EpgProgramEntity) -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val catchupCutoffMs = if (channel.catchupDays > 0) {
         nowMs - channel.catchupDays.coerceIn(1, 14) * 24L * 3600_000L
     } else {
@@ -497,7 +506,15 @@ private fun EpgChannelTimelineRow(
                 .fillMaxHeight()
                 .padding(end = 3.dp)
                 .tvFocusHighlight(RoundedCornerShape(8.dp))
-                .clickable(onClick = onWatchLive)
+                .combinedClickable(
+                    onClick = onWatchLive,
+                    onLongClick = onChannelLongClick?.let { handler ->
+                        {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            handler()
+                        }
+                    }
+                )
         ) {
             Row(
                 modifier = Modifier

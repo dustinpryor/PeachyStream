@@ -283,7 +283,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                     .joinToString(" • "),
                 streamUrl = movie.streamUrl,
                 vodId = movie.id,
-                resumeMs = if (fromStart) 0L else movie.resumePositionMs
+                resumeMs = if (fromStart) 0L else movie.resumePositionMs,
+                mediaTitle = movie.name,
+                mediaYear = movie.releaseYear,
+                isSeries = false
             )
         )
     }
@@ -302,7 +305,12 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 vodId = series.id,
                 episodeId = ep.id,
                 seriesId = series.id,
-                resumeMs = if (fromStart) 0L else ep.resumePositionMs
+                resumeMs = if (fromStart) 0L else ep.resumePositionMs,
+                mediaTitle = series.name,
+                mediaYear = series.releaseYear,
+                isSeries = true,
+                seasonNumber = ep.seasonNumber,
+                episodeNumber = ep.episodeNumber
             )
         )
     }
@@ -331,6 +339,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onCategorySelect = { viewModel.updateLiveFilter(category = it) },
                 onToggleFavoritesOnly = { viewModel.updateLiveFilter(favoritesOnly = it) },
                 onManageCategories = { manageCategoriesScope = CategoryScope.LIVE },
+                onHideCategory = { cat -> viewModel.setCategoryHidden(CategoryScope.LIVE, cat, true) },
                 onLoadMore = { viewModel.loadMoreLiveChannels() },
                 onChannelClick = { ch ->
                     context.startActivity(PlayerActivity.createLiveIntent(context, ch))
@@ -355,7 +364,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                         )
                     }
                 },
-                onToggleFavorite = { viewModel.toggleChannelFavorite(it) },
+                onToggleFavorite = { viewModel.toggleChannelFavorite(it, showFeedback = true) },
                 modifier = mod
             )
 
@@ -401,11 +410,12 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onCategorySelect = { viewModel.updateMoviesFilter(category = it) },
                 onToggleFavoritesOnly = { viewModel.updateMoviesFilter(favoritesOnly = it) },
                 onManageCategories = { manageCategoriesScope = CategoryScope.MOVIE },
+                onHideCategory = { cat -> viewModel.setCategoryHidden(CategoryScope.MOVIE, cat, true) },
                 onLoadMore = { viewModel.loadMoreMovies() },
                 onLoadEpisodes = { viewModel.loadEpisodesForSeries(it) },
                 onPlayMovie = playMovie,
                 onPlayEpisode = playEpisode,
-                onToggleFavorite = { viewModel.toggleVodFavorite(it) },
+                onToggleFavorite = { viewModel.toggleVodFavorite(it, showFeedback = true) },
                 modifier = mod
             )
 
@@ -434,11 +444,12 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onCategorySelect = { viewModel.updateShowsFilter(category = it) },
                 onToggleFavoritesOnly = { viewModel.updateShowsFilter(favoritesOnly = it) },
                 onManageCategories = { manageCategoriesScope = CategoryScope.SERIES },
+                onHideCategory = { cat -> viewModel.setCategoryHidden(CategoryScope.SERIES, cat, true) },
                 onLoadMore = { viewModel.loadMoreShows() },
                 onLoadEpisodes = { viewModel.loadEpisodesForSeries(it) },
                 onPlayMovie = playMovie,
                 onPlayEpisode = playEpisode,
-                onToggleFavorite = { viewModel.toggleVodFavorite(it) },
+                onToggleFavorite = { viewModel.toggleVodFavorite(it, showFeedback = true) },
                 modifier = mod
             )
 
@@ -446,6 +457,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 query = universalSearchQuery,
                 results = universalSearchResults,
                 showBackButton = !useRail,
+                sportsPreferences = sportsPreferences,
                 sportsChannelSearchResults = sportsSearchResults,
                 selectedSeriesEpisodes = episodes,
                 isLoadingEpisodes = isLoadingEpisodes,
@@ -463,16 +475,23 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onWatchChannel = { ch ->
                     context.startActivity(PlayerActivity.createLiveIntent(context, ch))
                 },
-                onToggleChannelFavorite = { viewModel.toggleChannelFavorite(it) },
+                onOpenCatchup = { ch ->
+                    navigateTo(MainDestination.LIVE_TV)
+                    viewModel.openCatchupForChannel(ch)
+                },
+                onToggleChannelFavorite = { viewModel.toggleChannelFavorite(it, showFeedback = true) },
                 onSearchSportsPickerChannels = { viewModel.searchSportsPickerChannels(it) },
                 onPinSportsChannel = { key, chId -> viewModel.pinSportsChannel(key, chId) },
+                onToggleFavoriteSportsTeam = { team -> viewModel.toggleFavoriteSportsTeam(team) },
+                onSetSportsLeagueFavorite = { league, fav -> viewModel.setSportsLeagueFavorite(league, fav) },
+                onSetSportsLeagueHidden = { league, hidden -> viewModel.setSportsLeagueHidden(league, hidden) },
                 onLoadEpisodes = { viewModel.loadEpisodesForSeries(it) },
                 onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
                 onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
                 onPlayMovie = playMovie,
                 onPlayEpisode = playEpisode,
-                onToggleVodFavorite = { viewModel.toggleVodFavorite(it) },
+                onToggleVodFavorite = { viewModel.toggleVodFavorite(it, showFeedback = true) },
                 modifier = mod
             )
 
@@ -509,6 +528,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onSetAutoPip = { viewModel.setAutoPip(it) },
                 onSetResizeMode = { viewModel.setResizeMode(it) },
                 onSetHardwareDecoder = { viewModel.setHardwareDecoder(it) },
+                onSetSkipDbEnabled = { viewModel.setSkipDbEnabled(it) },
+                onSetAutoSkipSegments = { viewModel.setAutoSkipSegments(it) },
                 onSelectTheme = { viewModel.setThemeId(it) },
                 onSaveTmdbApiKey = { viewModel.setTmdbApiKey(it) },
                 onSetAutoSyncPlaylist = { enabled, hrs -> viewModel.setAutoSyncPlaylist(enabled, hrs) },

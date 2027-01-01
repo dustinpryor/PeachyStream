@@ -1,8 +1,10 @@
 package com.peachystream.iptv.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,7 +64,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +78,7 @@ import com.peachystream.iptv.data.local.ChannelEntity
 import com.peachystream.iptv.data.local.EpgProgramEntity
 import com.peachystream.iptv.ui.ChannelNowNext
 import com.peachystream.iptv.ui.ListFilterState
+import com.peachystream.iptv.ui.components.ChannelQuickActionsDialog
 import com.peachystream.iptv.ui.components.LiveEpgGridView
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
@@ -105,6 +110,7 @@ fun LiveTvScreen(
     onCategorySelect: (String) -> Unit,
     onToggleFavoritesOnly: (Boolean) -> Unit,
     onManageCategories: () -> Unit,
+    onHideCategory: ((String) -> Unit)? = null,
     onLoadMore: () -> Unit,
     onChannelClick: (ChannelEntity) -> Unit,
     onOpenCatchup: (ChannelEntity) -> Unit = {},
@@ -116,6 +122,7 @@ fun LiveTvScreen(
     val searchQuery = filterState.query
     val selectedCategory = filterState.category
     val isGridMode = liveViewMode.equals("GRID", ignoreCase = true)
+    var longPressedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
 
     Column(
         modifier = modifier
@@ -329,6 +336,7 @@ fun LiveTvScreen(
                 onPlayCatchupProgram = onPlayCatchupProgram,
                 onOpenCatchup = onOpenCatchup,
                 onToggleFavorite = onToggleFavorite,
+                onChannelLongClick = { ch -> longPressedChannel = ch },
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -344,6 +352,7 @@ fun LiveTvScreen(
                         channel = channel,
                         nowNext = nowNextMap[channel.id],
                         onClick = { onChannelClick(channel) },
+                        onLongClick = { longPressedChannel = channel },
                         onOpenCatchup = { onOpenCatchup(channel) },
                         onToggleFavorite = { onToggleFavorite(channel) }
                     )
@@ -370,6 +379,17 @@ fun LiveTvScreen(
         }
     }
 
+    longPressedChannel?.let { channel ->
+        ChannelQuickActionsDialog(
+            channel = channel,
+            onToggleFavorite = { onToggleFavorite(channel) },
+            onWatchLive = { onChannelClick(channel) },
+            onOpenCatchup = if (channel.catchupDays > 0) ({ onOpenCatchup(channel) }) else null,
+            onHideCategory = onHideCategory,
+            onDismiss = { longPressedChannel = null }
+        )
+    }
+
     if (catchupChannel != null) {
         CatchupProgramsDialog(
             channel = catchupChannel,
@@ -387,14 +407,17 @@ fun LiveTvScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChannelCard(
     channel: ChannelEntity,
     nowNext: ChannelNowNext?,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onOpenCatchup: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
     val currentProg = nowNext?.current
     val nextProg = nowNext?.next
@@ -412,7 +435,13 @@ private fun ChannelCard(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(

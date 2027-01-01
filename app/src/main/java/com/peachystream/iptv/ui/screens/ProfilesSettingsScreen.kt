@@ -121,6 +121,8 @@ fun ProfilesSettingsScreen(
     onSetAutoPip: (Boolean) -> Unit,
     onSetResizeMode: (Int) -> Unit,
     onSetHardwareDecoder: (Boolean) -> Unit,
+    onSetSkipDbEnabled: (Boolean) -> Unit = {},
+    onSetAutoSkipSegments: (Boolean) -> Unit = {},
     onSelectTheme: (String) -> Unit,
     onSaveTmdbApiKey: (String) -> Unit = {},
     onSetAutoSyncPlaylist: (enabled: Boolean, intervalHours: Int) -> Unit = { _, _ -> },
@@ -874,6 +876,48 @@ fun ProfilesSettingsScreen(
                             onCheckedChange = onSetHardwareDecoder,
                             colors = SwitchDefaults.colors(checkedTrackColor = PeachyColors.PeachPrimary)
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Skip Intros, Recaps & Credits", color = PeachyColors.TextPrimary)
+                            Text(
+                                "Uses open SkipDB.tv timestamps for Movies & Shows (no API key needed)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PeachyColors.TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = playerSettings.skipDbEnabled,
+                            onCheckedChange = onSetSkipDbEnabled,
+                            colors = SwitchDefaults.colors(checkedTrackColor = PeachyColors.PeachPrimary)
+                        )
+                    }
+
+                    if (playerSettings.skipDbEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Auto-Skip Segments", color = PeachyColors.TextPrimary)
+                                Text(
+                                    "Automatically jump past intros, recaps & credits instead of showing a button",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = PeachyColors.TextSecondary
+                                )
+                            }
+                            Switch(
+                                checked = playerSettings.autoSkipSegments,
+                                onCheckedChange = onSetAutoSkipSegments,
+                                colors = SwitchDefaults.colors(checkedTrackColor = PeachyColors.PeachPrimary)
+                            )
+                        }
                     }
 
                     Column {

@@ -15,6 +15,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,7 +40,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -94,8 +97,12 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.peachystream.iptv.PeachyStreamApp
 import com.peachystream.iptv.data.local.ChannelEntity
+import com.peachystream.iptv.data.remote.SkipSegment
+import com.peachystream.iptv.data.remote.SkipSegmentType
+import com.peachystream.iptv.data.remote.SkipSegmentsResult
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.PeachyStreamTheme
+import com.peachystream.iptv.ui.theme.tvFocusHighlight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -138,10 +145,26 @@ class PlayerActivity : ComponentActivity() {
     private var activeThemeId by mutableStateOf("PEACH_GLOW")
     private var autoPipEnabled = true
 
+    // SkipDB intro/recap/credits/preview state
+    private var skipDbEnabled by mutableStateOf(true)
+    private var autoSkipSegments by mutableStateOf(false)
+    private var settingsLoaded by mutableStateOf(false)
+    private var tmdbApiKey: String = ""
+    private var skipLookupTriggered = false
+    private var skipSegmentsResult by mutableStateOf<SkipSegmentsResult?>(null)
+    private var dismissedSkipTypes by mutableStateOf<Set<SkipSegmentType>>(emptySet())
+    private var autoSkippedTypes by mutableStateOf<Set<SkipSegmentType>>(emptySet())
+    private var skipToastMessage by mutableStateOf<String?>(null)
+
     private var vodId: Long = -1L
     private var episodeId: Long = -1L
     private var seriesId: Long = -1L
     private var initialResumeMs: Long = 0L
+    private var mediaTitle: String = ""
+    private var mediaYear: String = ""
+    private var isSeriesVod: Boolean = false
+    private var seasonNumber: Int = 0
+    private var episodeNumber: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -162,6 +185,11 @@ class PlayerActivity : ComponentActivity() {
         episodeId = intent.getLongExtra(EXTRA_EPISODE_ID, -1L)
         seriesId = intent.getLongExtra(EXTRA_SERIES_ID, -1L)
         initialResumeMs = intent.getLongExtra(EXTRA_RESUME_MS, 0L)
+        mediaTitle = intent.getStringExtra(EXTRA_MEDIA_TITLE).orEmpty().ifBlank { currentTitle }
+        mediaYear = intent.getStringExtra(EXTRA_MEDIA_YEAR).orEmpty()
+        isSeriesVod = intent.getBooleanExtra(EXTRA_IS_SERIES, seriesId > 0L)
+        seasonNumber = intent.getIntExtra(EXTRA_SEASON_NUMBER, 0)
+        episodeNumber = intent.getIntExtra(EXTRA_EPISODE_NUMBER, 0)
         val channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, -1L)
         val userAgent = intent.getStringExtra(EXTRA_USER_AGENT)
         val referrer = intent.getStringExtra(EXTRA_REFERRER)
@@ -171,6 +199,10 @@ class PlayerActivity : ComponentActivity() {
             autoPipEnabled = settings.autoPipEnabled
             resizeModeIndex = settings.preferredResizeMode
             activeThemeId = settings.themeId
+            skipDbEnabled = settings.skipDbEnabled
+            autoSkipSegments = settings.autoSkipSegments
+            tmdbApiKey = settings.tmdbApiKey
+            settingsLoaded = true
 
             if (isLiveStream) {
                 if (channelId > 0L) {
@@ -257,7 +289,65 @@ class PlayerActivity : ComponentActivity() {
                             val dur = p.duration
                             if (dur > 0L) durationMs = dur
                         }
-                        delay(1000)
+                        delay(500)
+                    }
+                }
+
+                // Fetch SkipDB timestamps once settings and stream duration are ready (or after a short fallback)
+                LaunchedEffect(settingsLoaded, skipDbEnabled, durationMs, isLiveStream, isCatchupStream) {
+                    if (settingsLoaded && skipDbEnabled && !isLiveStream && !isCatchupStream && !skipLookupTriggered && mediaTitle.isNotBlank()) {
+                        if (durationMs <= 0L) {
+                            delay(2_500L)
+                        }
+                        if (!skipLookupTriggered) {
+                            skipLookupTriggered = true
+                            val result = runCatching {
+                                container.skipDbClient.fetchSegmentsForTitle(
+                                    rawTitle = mediaTitle,
+                                    yearHint = mediaYear,
+                                    isSeries = isSeriesVod,
+                                    season = seasonNumber,
+                                    episode = episodeNumber,
+                                    durationMs = durationMs,
+                                    tmdbApiKey = tmdbApiKey
+                                )
+                            }.getOrNull()
+                            skipSegmentsResult = result
+                        }
+                    }
+                }
+
+                val activeSkipSegment = remember(
+                    skipSegmentsResult,
+                    currentPositionMs,
+                    dismissedSkipTypes,
+                    isInPip,
+                    isLiveStream,
+                    isCatchupStream
+                ) {
+                    if (isLiveStream || isCatchupStream || isInPip) {
+                        null
+                    } else {
+                        skipSegmentsResult
+                            ?.activeSegmentAt(currentPositionMs)
+                            ?.takeUnless { it.type in dismissedSkipTypes }
+                    }
+                }
+
+                LaunchedEffect(activeSkipSegment, autoSkipSegments) {
+                    if (activeSkipSegment != null &&
+                        autoSkipSegments &&
+                        activeSkipSegment.type !in autoSkippedTypes
+                    ) {
+                        autoSkippedTypes = autoSkippedTypes + activeSkipSegment.type
+                        performSkipSegment(activeSkipSegment)
+                    }
+                }
+
+                LaunchedEffect(skipToastMessage) {
+                    if (skipToastMessage != null) {
+                        delay(2_500L)
+                        skipToastMessage = null
                     }
                 }
 
@@ -290,6 +380,10 @@ class PlayerActivity : ComponentActivity() {
                     showChannelDrawer = showChannelDrawer && !isInPip,
                     channels = liveChannels,
                     activeChannelIndex = activeChannelIndex,
+                    activeSkipSegment = activeSkipSegment,
+                    skipToastMessage = skipToastMessage,
+                    onSkipSegment = { seg -> performSkipSegment(seg) },
+                    onDismissSkipSegment = { seg -> dismissedSkipTypes = dismissedSkipTypes + seg.type },
                     onToggleControls = { showControls = !showControls },
                     onBack = { finish() },
                     onPlayPause = {
@@ -496,10 +590,29 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    private fun performSkipSegment(segment: SkipSegment) {
+        val player = exoPlayer ?: return
+        val maxTarget = if (durationMs > 1_000L) durationMs - 1_000L else segment.endMs
+        val targetMs = segment.endMs.coerceAtMost(maxTarget).coerceAtLeast(0L)
+        player.seekTo(targetMs)
+        currentPositionMs = targetMs
+        dismissedSkipTypes = dismissedSkipTypes + segment.type
+        skipToastMessage = segment.type.skippedLabel
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val player = exoPlayer
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (!showControls && !isInPip && !isLiveStream && !isCatchupStream) {
+                    val activeSeg = skipSegmentsResult
+                        ?.activeSegmentAt(currentPositionMs)
+                        ?.takeUnless { it.type in dismissedSkipTypes }
+                    if (activeSeg != null) {
+                        performSkipSegment(activeSeg)
+                        return true
+                    }
+                }
                 if (!showControls) {
                     showControls = true
                     return true
@@ -606,6 +719,11 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_RESUME_MS = "extra_resume_ms"
         private const val EXTRA_USER_AGENT = "extra_user_agent"
         private const val EXTRA_REFERRER = "extra_referrer"
+        private const val EXTRA_MEDIA_TITLE = "extra_media_title"
+        private const val EXTRA_MEDIA_YEAR = "extra_media_year"
+        private const val EXTRA_IS_SERIES = "extra_is_series"
+        private const val EXTRA_SEASON_NUMBER = "extra_season_number"
+        private const val EXTRA_EPISODE_NUMBER = "extra_episode_number"
 
         fun createLiveIntent(context: Context, channel: ChannelEntity): Intent {
             return Intent(context, PlayerActivity::class.java).apply {
@@ -649,7 +767,12 @@ class PlayerActivity : ComponentActivity() {
             vodId: Long,
             episodeId: Long = -1L,
             seriesId: Long = -1L,
-            resumeMs: Long = 0L
+            resumeMs: Long = 0L,
+            mediaTitle: String = title,
+            mediaYear: String = "",
+            isSeries: Boolean = seriesId > 0L,
+            seasonNumber: Int = 0,
+            episodeNumber: Int = 0
         ): Intent {
             return Intent(context, PlayerActivity::class.java).apply {
                 putExtra(EXTRA_TITLE, title)
@@ -661,6 +784,11 @@ class PlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_EPISODE_ID, episodeId)
                 putExtra(EXTRA_SERIES_ID, seriesId)
                 putExtra(EXTRA_RESUME_MS, resumeMs)
+                putExtra(EXTRA_MEDIA_TITLE, mediaTitle)
+                putExtra(EXTRA_MEDIA_YEAR, mediaYear)
+                putExtra(EXTRA_IS_SERIES, isSeries)
+                putExtra(EXTRA_SEASON_NUMBER, seasonNumber)
+                putExtra(EXTRA_EPISODE_NUMBER, episodeNumber)
             }
         }
     }
@@ -687,6 +815,10 @@ private fun PlayerScreenContent(
     showChannelDrawer: Boolean,
     channels: List<ChannelEntity>,
     activeChannelIndex: Int,
+    activeSkipSegment: SkipSegment? = null,
+    skipToastMessage: String? = null,
+    onSkipSegment: (SkipSegment) -> Unit = {},
+    onDismissSkipSegment: (SkipSegment) -> Unit = {},
     onToggleControls: () -> Unit,
     onBack: () -> Unit,
     onPlayPause: () -> Unit,
@@ -978,6 +1110,100 @@ private fun PlayerScreenContent(
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // SkipDB Floating Skip Button (Intro / Recap / Credits / Preview)
+        AnimatedVisibility(
+            visible = activeSkipSegment != null && !isInPip && !showChannelDrawer,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 24.dp, bottom = if (showControls) 104.dp else 28.dp)
+        ) {
+            activeSkipSegment?.let { seg ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xE816131A),
+                    border = BorderStroke(1.5.dp, PeachyColors.PeachPrimary),
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                .clickable { onSkipSegment(seg) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FastForward,
+                                contentDescription = seg.type.buttonLabel,
+                                tint = PeachyColors.PeachPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = seg.type.buttonLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        IconButton(
+                            onClick = { onDismissSkipSegment(seg) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Dismiss skip",
+                                tint = Color.White.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Brief "Skipped Intro / Recap / Credits" confirmation toast
+        AnimatedVisibility(
+            visible = skipToastMessage != null && !isInPip,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 24.dp)
+        ) {
+            skipToastMessage?.let { msg ->
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = PeachyColors.PeachPrimary.copy(alpha = 0.92f)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FastForward,
+                            contentDescription = null,
+                            tint = PeachyColors.OnPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = PeachyColors.OnPrimary
+                        )
                     }
                 }
             }

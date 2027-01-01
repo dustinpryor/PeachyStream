@@ -531,13 +531,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _universalSearchQuery = MutableStateFlow("")
     val universalSearchQuery: StateFlow<String> = _universalSearchQuery.asStateFlow()
+    private val _universalSearchRefreshTick = MutableStateFlow(0)
 
     val universalSearchResults: StateFlow<UniversalSearchResults> = combine(
         profileAccess,
         _universalSearchQuery,
         sportsGamesWithChannels,
-        sportsPreferences
-    ) { access, rawQuery, sportsGames, sPrefs ->
+        sportsPreferences,
+        _universalSearchRefreshTick
+    ) { access, rawQuery, sportsGames, sPrefs, _ ->
         Quadruple(access, rawQuery, sportsGames, sPrefs)
     }.transformLatest { (access, rawQuery, sportsGames, sPrefs) ->
         val profile = access.profile
@@ -890,15 +892,33 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun toggleChannelFavorite(channel: ChannelEntity) {
+    fun toggleChannelFavorite(channel: ChannelEntity, showFeedback: Boolean = false) {
+        val nextFavorite = !channel.isFavorite
         viewModelScope.launch {
-            repo.toggleChannelFavorite(channel.id, !channel.isFavorite)
+            repo.toggleChannelFavorite(channel.id, nextFavorite)
+            _universalSearchRefreshTick.value++
+            if (showFeedback) {
+                _statusBanner.value = if (nextFavorite) {
+                    "Added ${channel.name} to Favorites"
+                } else {
+                    "Removed ${channel.name} from Favorites"
+                }
+            }
         }
     }
 
-    fun toggleVodFavorite(item: VodItemEntity) {
+    fun toggleVodFavorite(item: VodItemEntity, showFeedback: Boolean = false) {
+        val nextFavorite = !item.isFavorite
         viewModelScope.launch {
-            repo.toggleVodFavorite(item.id, !item.isFavorite)
+            repo.toggleVodFavorite(item.id, nextFavorite)
+            _universalSearchRefreshTick.value++
+            if (showFeedback) {
+                _statusBanner.value = if (nextFavorite) {
+                    "Added ${item.name} to Favorites"
+                } else {
+                    "Removed ${item.name} from Favorites"
+                }
+            }
         }
     }
 
@@ -1142,6 +1162,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setHardwareDecoder(enabled: Boolean) {
         viewModelScope.launch { prefs.setHardwareDecoder(enabled) }
+    }
+
+    fun setSkipDbEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefs.setSkipDbEnabled(enabled) }
+    }
+
+    fun setAutoSkipSegments(enabled: Boolean) {
+        viewModelScope.launch { prefs.setAutoSkipSegments(enabled) }
     }
 
     fun setCategoryHidden(scope: CategoryScope, categoryName: String, hidden: Boolean) {

@@ -1,0 +1,404 @@
+package com.peachystream.iptv.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.peachystream.iptv.data.local.ChannelEntity
+import com.peachystream.iptv.data.local.VodItemEntity
+import com.peachystream.iptv.data.local.VodType
+import com.peachystream.iptv.data.sports.SportGameWithChannels
+import com.peachystream.iptv.data.sports.SportsHubOrganizer
+import com.peachystream.iptv.data.sports.SportsLeague
+import com.peachystream.iptv.ui.theme.PeachyColors
+import com.peachystream.iptv.ui.theme.tvFocusHighlight
+
+data class QuickActionOption(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val tint: Color? = null,
+    val supportingText: String? = null,
+    val onClick: () -> Unit
+)
+
+/**
+ * Shared press-and-hold action sheet designed for both touch (mobile/tablet) and D-pad (Android TV).
+ */
+@Composable
+fun QuickActionMenuDialog(
+    title: String,
+    subtitle: String = "",
+    options: List<QuickActionOption>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PeachyColors.SurfaceElevated,
+        title = {
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = PeachyColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PeachyColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                options.forEach { option ->
+                    Surface(
+                        color = PeachyColors.SurfaceDark,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .clickable {
+                                onDismiss()
+                                option.onClick()
+                            }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = option.icon,
+                                contentDescription = null,
+                                tint = option.tint ?: PeachyColors.PeachPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = PeachyColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!option.supportingText.isNullOrBlank()) {
+                                    Text(
+                                        text = option.supportingText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PeachyColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = PeachyColors.TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun ChannelQuickActionsDialog(
+    channel: ChannelEntity,
+    onToggleFavorite: () -> Unit,
+    onWatchLive: () -> Unit,
+    onOpenCatchup: (() -> Unit)? = null,
+    onHideCategory: ((String) -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    val options = buildList {
+        add(
+            QuickActionOption(
+                id = "toggle_favorite",
+                label = if (channel.isFavorite) "Remove from Favorites" else "Add to Favorites",
+                icon = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                tint = PeachyColors.AmberStar,
+                onClick = onToggleFavorite
+            )
+        )
+        add(
+            QuickActionOption(
+                id = "watch_live",
+                label = "Watch Live",
+                icon = Icons.Filled.PlayArrow,
+                tint = PeachyColors.PeachPrimary,
+                onClick = onWatchLive
+            )
+        )
+        if (channel.catchupDays > 0 && onOpenCatchup != null) {
+            add(
+                QuickActionOption(
+                    id = "catchup",
+                    label = "Catch-Up Replay",
+                    supportingText = if (channel.catchupDays > 0) "${channel.catchupDays}-day TV archive" else "Watch past programs",
+                    icon = Icons.Filled.Replay,
+                    tint = PeachyColors.PeachSoft,
+                    onClick = onOpenCatchup
+                )
+            )
+        }
+        if (onHideCategory != null && channel.groupTitle.isNotBlank()) {
+            add(
+                QuickActionOption(
+                    id = "hide_category",
+                    label = "Hide \"${channel.groupTitle}\"",
+                    supportingText = "Hide this category from Live TV",
+                    icon = Icons.Filled.VisibilityOff,
+                    tint = PeachyColors.TextSecondary,
+                    onClick = { onHideCategory(channel.groupTitle) }
+                )
+            )
+        }
+    }
+
+    QuickActionMenuDialog(
+        title = channel.name,
+        subtitle = channel.groupTitle,
+        options = options,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun VodQuickActionsDialog(
+    item: VodItemEntity,
+    onToggleFavorite: () -> Unit,
+    onOpenDetails: () -> Unit,
+    onPlayMovie: ((startFromBeginning: Boolean) -> Unit)? = null,
+    onHideCategory: ((String) -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    val isMovie = item.vodType == VodType.MOVIE.name
+    val canResume = isMovie && item.resumePositionMs > 5_000L
+    val subtitle = listOf(
+        if (isMovie) "Movie" else "TV Show",
+        item.releaseYear,
+        item.categoryName
+    ).filter { it.isNotBlank() }.joinToString(" • ")
+
+    val options = buildList {
+        add(
+            QuickActionOption(
+                id = "toggle_favorite",
+                label = if (item.isFavorite) "Remove from Favorites" else "Add to Favorites",
+                icon = if (item.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                tint = PeachyColors.AmberStar,
+                onClick = onToggleFavorite
+            )
+        )
+        if (isMovie && onPlayMovie != null) {
+            add(
+                QuickActionOption(
+                    id = "play_movie",
+                    label = if (canResume) "Resume Movie" else "Play Now",
+                    icon = Icons.Filled.PlayArrow,
+                    tint = PeachyColors.PeachPrimary,
+                    onClick = { onPlayMovie(false) }
+                )
+            )
+            if (canResume) {
+                add(
+                    QuickActionOption(
+                        id = "restart_movie",
+                        label = "Start From Beginning",
+                        icon = Icons.Filled.Replay,
+                        tint = PeachyColors.PeachSoft,
+                        onClick = { onPlayMovie(true) }
+                    )
+                )
+            }
+        }
+        add(
+            QuickActionOption(
+                id = "details",
+                label = if (isMovie) "Details & Cast" else "Seasons & Episodes",
+                icon = Icons.Filled.Info,
+                tint = PeachyColors.PeachSoft,
+                onClick = onOpenDetails
+            )
+        )
+        if (onHideCategory != null && item.categoryName.isNotBlank()) {
+            add(
+                QuickActionOption(
+                    id = "hide_category",
+                    label = "Hide \"${item.categoryName}\"",
+                    supportingText = "Hide this category from ${if (isMovie) "Movies" else "Shows"}",
+                    icon = Icons.Filled.VisibilityOff,
+                    tint = PeachyColors.TextSecondary,
+                    onClick = { onHideCategory(item.categoryName) }
+                )
+            )
+        }
+    }
+
+    QuickActionMenuDialog(
+        title = item.name,
+        subtitle = subtitle,
+        options = options,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun SportsGameQuickActionsDialog(
+    item: SportGameWithChannels,
+    favoriteTeams: Set<String>,
+    favoriteLeagues: Set<String>,
+    onWatchPrimary: ((ChannelEntity) -> Unit)? = null,
+    onOpenChannelPicker: () -> Unit,
+    onToggleFavoriteTeam: ((String) -> Unit)? = null,
+    onToggleFavoriteLeague: ((SportsLeague, Boolean) -> Unit)? = null,
+    onHideLeague: ((SportsLeague) -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    val game = item.game
+    val primary = item.primaryChannel
+    val isFavLeague = game.league.name in favoriteLeagues
+    val awayKey = game.awayFullName.ifBlank { game.awayTeam }
+    val homeKey = game.homeFullName.ifBlank { game.homeTeam }
+    val isAwayFav = awayKey.isNotBlank() && favoriteTeams.any {
+        it.equals(awayKey, ignoreCase = true) || it.equals(game.awayTeam, ignoreCase = true)
+    }
+    val isHomeFav = homeKey.isNotBlank() && favoriteTeams.any {
+        it.equals(homeKey, ignoreCase = true) || it.equals(game.homeTeam, ignoreCase = true)
+    }
+
+    val options = buildList {
+        if (primary != null && onWatchPrimary != null) {
+            add(
+                QuickActionOption(
+                    id = "watch_primary",
+                    label = "Watch on ${primary.channel.name}",
+                    icon = Icons.Filled.PlayArrow,
+                    tint = PeachyColors.PeachPrimary,
+                    onClick = { onWatchPrimary(primary.channel) }
+                )
+            )
+        }
+        add(
+            QuickActionOption(
+                id = "pick_channel",
+                label = "Pick or Pin Channel",
+                supportingText = if (item.matchedChannels.isNotEmpty()) "${item.matchedChannels.size} matched channels" else "Search your playlist",
+                icon = Icons.Filled.Tune,
+                tint = PeachyColors.PeachSoft,
+                onClick = onOpenChannelPicker
+            )
+        )
+        if (onToggleFavoriteTeam != null && awayKey.isNotBlank()) {
+            add(
+                QuickActionOption(
+                    id = "fav_away",
+                    label = if (isAwayFav) "Unfavorite ${game.awayTeam}" else "Favorite ${game.awayTeam}",
+                    icon = if (isAwayFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                    tint = PeachyColors.AmberStar,
+                    onClick = {
+                        val existing = favoriteTeams.firstOrNull {
+                            it.equals(awayKey, ignoreCase = true) || it.equals(game.awayTeam, ignoreCase = true)
+                        }
+                        onToggleFavoriteTeam(existing ?: awayKey)
+                    }
+                )
+            )
+        }
+        if (onToggleFavoriteTeam != null && homeKey.isNotBlank() && !homeKey.equals(awayKey, ignoreCase = true)) {
+            add(
+                QuickActionOption(
+                    id = "fav_home",
+                    label = if (isHomeFav) "Unfavorite ${game.homeTeam}" else "Favorite ${game.homeTeam}",
+                    icon = if (isHomeFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                    tint = PeachyColors.AmberStar,
+                    onClick = {
+                        val existing = favoriteTeams.firstOrNull {
+                            it.equals(homeKey, ignoreCase = true) || it.equals(game.homeTeam, ignoreCase = true)
+                        }
+                        onToggleFavoriteTeam(existing ?: homeKey)
+                    }
+                )
+            )
+        }
+        if (onToggleFavoriteLeague != null) {
+            add(
+                QuickActionOption(
+                    id = "fav_league",
+                    label = if (isFavLeague) "Unfavorite ${game.league.displayName}" else "Favorite ${game.league.displayName}",
+                    icon = Icons.Filled.EmojiEvents,
+                    tint = PeachyColors.AmberStar,
+                    onClick = { onToggleFavoriteLeague(game.league, !isFavLeague) }
+                )
+            )
+        }
+        if (onHideLeague != null) {
+            add(
+                QuickActionOption(
+                    id = "hide_league",
+                    label = "Hide ${game.league.displayName}",
+                    supportingText = "Re-enable anytime in Sports Hub settings",
+                    icon = Icons.Filled.VisibilityOff,
+                    tint = PeachyColors.TextSecondary,
+                    onClick = { onHideLeague(game.league) }
+                )
+            )
+        }
+    }
+
+    QuickActionMenuDialog(
+        title = "${game.awayTeam} vs ${game.homeTeam}",
+        subtitle = "${game.league.displayName} • ${game.statusDetail}",
+        options = options,
+        onDismiss = onDismiss
+    )
+}
+
