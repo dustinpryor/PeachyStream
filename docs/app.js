@@ -46,7 +46,118 @@
     });
   });
 
-  // 3. Interactive EPG Sort cycling
+  // 3. Interactive Cinema Player Demo (SkipDB Intro/Credits -> Next Episode, Audio Popover, Start Over, PiP)
+  const playerWrap = document.getElementById("player-demo-wrap");
+  const audioBtn = document.getElementById("demo-audio-btn");
+  const audioPopover = document.getElementById("demo-audio-popover");
+  const restartBtn = document.getElementById("demo-restart-btn");
+  const pipBtn = document.getElementById("demo-pip-btn");
+  const pipExpandBtn = document.getElementById("demo-pip-expand");
+  const resumePill = document.getElementById("demo-resume-pill");
+  const resumeText = document.getElementById("demo-resume-text");
+  const skipPill = document.getElementById("demo-skip-pill");
+  const skipLabel = document.getElementById("demo-skip-label");
+  const seekFill = document.getElementById("demo-seek-fill");
+  const timeCurrent = document.getElementById("demo-time-current");
+  const epTitle = document.getElementById("demo-ep-title");
+  const epSub = document.getElementById("demo-ep-sub");
+  const toastEl = document.getElementById("demo-player-toast");
+
+  let toastTimer = null;
+  let activeAudioTrack = "English Dolby Digital+ 5.1";
+  let episodeIndex = 0;
+  const demoEpisodes = [
+    { code: "S02E04", name: "Woe\u2019s Hollow", next: "S02E05" },
+    { code: "S02E05", name: "Trojan\u2019s Horse", next: "S02E06" },
+    { code: "S02E06", name: "Attila", next: "S02E07" }
+  ];
+
+  function showPlayerToast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add("is-visible");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2200);
+  }
+
+  function refreshEpisodeHud() {
+    const ep = demoEpisodes[episodeIndex % demoEpisodes.length];
+    if (epTitle) epTitle.textContent = `Severance \u2022 ${ep.code}`;
+    if (epSub) epSub.textContent = `${ep.name} \u2022 ${activeAudioTrack}`;
+  }
+
+  if (audioBtn && audioPopover) {
+    audioBtn.addEventListener("click", () => {
+      const open = audioPopover.classList.toggle("is-open");
+      audioBtn.classList.toggle("is-active", open);
+    });
+    document.querySelectorAll("[data-audio-pick]").forEach((trackBtn) => {
+      trackBtn.addEventListener("click", () => {
+        activeAudioTrack = trackBtn.getAttribute("data-audio-pick") || activeAudioTrack;
+        document.querySelectorAll("[data-audio-pick]").forEach((b) => {
+          b.classList.toggle("is-selected", b === trackBtn);
+        });
+        refreshEpisodeHud();
+        audioPopover.classList.remove("is-open");
+        audioBtn.classList.remove("is-active");
+        showPlayerToast(`Audio: ${activeAudioTrack}`);
+      });
+    });
+  }
+
+  function restartDemoPlayback() {
+    if (seekFill) seekFill.style.width = "1%";
+    if (timeCurrent) timeCurrent.textContent = "00:00";
+    if (resumePill) resumePill.style.display = "none";
+    if (skipPill && skipLabel) {
+      skipPill.setAttribute("data-skip-stage", "intro");
+      skipLabel.textContent = "Skip Intro \u2192";
+    }
+    showPlayerToast("Started over from 00:00");
+  }
+
+  if (restartBtn) restartBtn.addEventListener("click", restartDemoPlayback);
+  if (resumePill) resumePill.addEventListener("click", restartDemoPlayback);
+
+  if (skipPill && skipLabel) {
+    skipPill.addEventListener("click", () => {
+      const stage = skipPill.getAttribute("data-skip-stage");
+      const ep = demoEpisodes[episodeIndex % demoEpisodes.length];
+      if (stage === "intro") {
+        if (seekFill) seekFill.style.width = "88%";
+        if (timeCurrent) timeCurrent.textContent = "43:40";
+        if (resumePill) resumePill.style.display = "none";
+        skipPill.setAttribute("data-skip-stage", "credits");
+        skipLabel.textContent = `Next: ${ep.next} \u2192`;
+        showPlayerToast("Skipped Intro (SkipDB.tv)");
+      } else {
+        episodeIndex = (episodeIndex + 1) % demoEpisodes.length;
+        const nextEp = demoEpisodes[episodeIndex];
+        refreshEpisodeHud();
+        if (seekFill) seekFill.style.width = "8%";
+        if (timeCurrent) timeCurrent.textContent = "00:54";
+        if (resumePill && resumeText) {
+          resumePill.style.display = "inline-flex";
+          resumeText.textContent = "Auto-played next";
+        }
+        skipPill.setAttribute("data-skip-stage", "intro");
+        skipLabel.textContent = "Skip Intro \u2192";
+        showPlayerToast(`Up Next: ${nextEp.code} \u2022 ${nextEp.name}`);
+      }
+    });
+  }
+
+  function setPipMode(active) {
+    if (!playerWrap) return;
+    playerWrap.classList.toggle("is-pip-mode", active);
+    if (audioPopover) audioPopover.classList.remove("is-open");
+    if (audioBtn) audioBtn.classList.remove("is-active");
+  }
+
+  if (pipBtn) pipBtn.addEventListener("click", () => setPipMode(true));
+  if (pipExpandBtn) pipExpandBtn.addEventListener("click", () => setPipMode(false));
+
+  // 4. Interactive EPG Sort cycling
   const epgSortBtn = document.getElementById("demo-epg-sort-btn");
   const epgTable = document.getElementById("demo-epg-table");
   const epgSortModes = [
