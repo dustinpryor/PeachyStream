@@ -4,6 +4,7 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -43,6 +44,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,10 +62,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.peachystream.iptv.data.local.CategoryScope
 import com.peachystream.iptv.data.local.LiveSortOrder
 import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
+import com.peachystream.iptv.player.LivePreviewPolicy
 import com.peachystream.iptv.player.PlayerActivity
 import com.peachystream.iptv.ui.MainDestination
 import com.peachystream.iptv.ui.MainViewModel
@@ -114,13 +120,40 @@ class MainActivity : ComponentActivity() {
 private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isTv = remember(context) { isAndroidTv(context) }
     val useRail = isTv || config.screenWidthDp >= 720
+    val supportsLivePreview = remember(isTv, config.smallestScreenWidthDp) {
+        LivePreviewPolicy.supportsLiveMiniPreview(
+            isTv = isTv,
+            smallestScreenWidthDp = config.smallestScreenWidthDp
+        )
+    }
 
     var currentDestination by rememberSaveable { mutableStateOf(MainDestination.LIVE_TV) }
     var previousNonSearchDestination by rememberSaveable { mutableStateOf(MainDestination.LIVE_TV) }
     var manageCategoriesScope by remember { mutableStateOf<CategoryScope?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.livePreviewManager.onHostResumed()
+                Lifecycle.Event.ON_STOP -> viewModel.livePreviewManager.onHostStopped()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(currentDestination, supportsLivePreview) {
+        if (currentDestination != MainDestination.LIVE_TV || !supportsLivePreview) {
+            viewModel.livePreviewManager.stopAndClearPreview()
+        }
+    }
 
     val navigateTo: (MainDestination) -> Unit = { target ->
         if (target != MainDestination.SEARCH) {
@@ -150,6 +183,11 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val catchupChannel by viewModel.catchupChannel.collectAsState()
     val catchupPrograms by viewModel.catchupPrograms.collectAsState()
     val isLoadingCatchup by viewModel.isLoadingCatchup.collectAsState()
+    val previewChannel by viewModel.previewChannel.collectAsState()
+    val previewNowNext by viewModel.previewChannelNowNext.collectAsState()
+    val previewIsBuffering by viewModel.previewIsBuffering.collectAsState()
+    val previewIsMuted by viewModel.previewIsMuted.collectAsState()
+    val previewErrorText by viewModel.previewErrorText.collectAsState()
 
     val sportsGames by viewModel.sportsGamesWithChannels.collectAsState()
     val sportsSearchResults by viewModel.sportsChannelSearchResults.collectAsState()
@@ -360,6 +398,31 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 catchupChannel = catchupChannel,
                 catchupPrograms = catchupPrograms,
                 isLoadingCatchup = isLoadingCatchup,
+                supportsLivePreview = supportsLivePreview,
+                previewChannel = previewChannel,
+                previewNowNext = previewNowNext,
+                previewIsBuffering = previewIsBuffering,
+                previewIsMuted = previewIsMuted,
+                previewErrorText = previewErrorText,
+                onAttachPreviewView = { view -> viewModel.livePreviewManager.attachPreviewView(view) },
+                onDetachPreviewView = { view -> viewModel.livePreviewManager.detachPreviewView(view) },
+                onTogglePreviewMute = { viewModel.livePreviewManager.toggleMute() },
+                onRetryPreview = { viewModel.livePreviewManager.retryPreview() },
+                onClosePreview = { viewModel.livePreviewManager.stopAndClearPreview() },
+                onStartPreview = { ch -> viewModel.livePreviewManager.startOrSwitchPreview(ch) },
+                onOpenFullscreenFromPreview = { ch ->
+                    val handoffReady = viewModel.livePreviewManager.beginHandoffToFullscreen(ch)
+                    context.startActivity(
+                        PlayerActivity.createLiveIntent(context, ch, reuseLivePreview = handoffReady)
+                    )
+                    if (handoffReady &&
+                        context is ComponentActivity &&
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                    ) {
+                        @Suppress("DEPRECATION")
+                        context.overridePendingTransition(0, 0)
+                    }
+                },
                 onSetLiveViewMode = { viewModel.setLiveViewMode(it) },
                 onShiftEpgGridTimeline = { viewModel.shiftEpgGridTimeline(it) },
                 onJumpEpgGridToNow = { viewModel.jumpEpgGridToNow() },
@@ -441,6 +504,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
                 onLoadActorFilmography = { viewModel.loadActorFilmography(it) },
                 onClearActorFilmography = { viewModel.clearActorFilmography() },
+                onSearchInApp = { searchTerm ->
+                    viewModel.updateUniversalSearchQuery(searchTerm)
+                    navigateTo(MainDestination.SEARCH)
+                },
                 onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
                 onSearchChange = { viewModel.updateMoviesFilter(query = it) },
                 onCategorySelect = { viewModel.updateMoviesFilter(category = it) },
@@ -483,6 +550,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
                 onLoadActorFilmography = { viewModel.loadActorFilmography(it) },
                 onClearActorFilmography = { viewModel.clearActorFilmography() },
+                onSearchInApp = { searchTerm ->
+                    viewModel.updateUniversalSearchQuery(searchTerm)
+                    navigateTo(MainDestination.SEARCH)
+                },
                 onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
                 onSearchChange = { viewModel.updateShowsFilter(query = it) },
                 onCategorySelect = { viewModel.updateShowsFilter(category = it) },

@@ -525,6 +525,19 @@ fun UniversalSearchScreen(
             onLoadMetadata = { onLoadVodMetadata(item) },
             onLoadActorFilmography = onLoadActorFilmography,
             onClearActorFilmography = onClearActorFilmography,
+            onToggleRelatedFavorite = onToggleVodFavorite,
+            onPlayRelatedMovie = { rel, fromStart ->
+                detailHistory = emptyList()
+                onClearVodMetadata()
+                selectedVod = null
+                onPlayMovie(rel, fromStart)
+            },
+            onSearchInApp = { actorName ->
+                detailHistory = emptyList()
+                onClearVodMetadata()
+                selectedVod = null
+                onQueryChange(actorName)
+            },
             onOpenSettings = {
                 detailHistory = emptyList()
                 onClearVodMetadata()

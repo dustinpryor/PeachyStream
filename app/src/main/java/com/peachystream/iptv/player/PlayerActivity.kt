@@ -165,6 +165,11 @@ class PlayerActivity : ComponentActivity() {
     private var showTrackDialog by mutableStateOf<String?>(null) // "AUDIO" or "SUBTITLE"
     private var activeThemeId by mutableStateOf("PEACH_GLOW")
     private var autoPipEnabled = true
+    private var startedFromLivePreview = false
+    private var handedBackToPreview = false
+    private var enteredPipDuringSession = false
+    private var playerListener: Player.Listener? = null
+    private var fullscreenPlayerView: PlayerView? = null
 
     // SkipDB intro/recap/credits/preview & auto-next episode state
     private var skipDbEnabled by mutableStateOf(true)
@@ -225,6 +230,11 @@ class PlayerActivity : ComponentActivity() {
         val channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, -1L)
         val userAgent = intent.getStringExtra(EXTRA_USER_AGENT)
         val referrer = intent.getStringExtra(EXTRA_REFERRER)
+        val reuseLivePreview = intent.getBooleanExtra(EXTRA_REUSE_LIVE_PREVIEW, false)
+
+        if (reuseLivePreview && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+        }
 
         lifecycleScope.launch {
             val settings = container.preferences.playerSettings.first()
@@ -290,53 +300,37 @@ class PlayerActivity : ComponentActivity() {
             pipReceiverRegistered = true
         }
 
-        val headers = buildMap {
-            if (!referrer.isNullOrBlank()) put("Referer", referrer)
-        }
-        val dataSourceFactory = OkHttpDataSource.Factory(container.okHttpClient)
-            .setUserAgent(userAgent?.takeIf { it.isNotBlank() } ?: "PeachyStream/1.0 (Android; IPTV)")
-            .setDefaultRequestProperties(headers)
-
-        // Discover all embedded MPEG-TS / HLS audio PIDs (AC-3, E-AC-3, DTS, HDMV, English + SAP)
-        // even when IPTV HLS playlists omit alternate audio tracks in the manifest.
-        val tsExtractorFlags = DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS or
-            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-        val extractorsFactory = DefaultExtractorsFactory()
-            .setTsExtractorFlags(tsExtractorFlags)
-            .setConstantBitrateSeekingEnabled(true)
-        hlsMediaSourceFactory = HlsMediaSource.Factory(dataSourceFactory)
-            .setExtractorFactory(DefaultHlsExtractorFactory(tsExtractorFlags, true))
-            .setAllowChunklessPreparation(false)
-
-        // Enable bundled FFmpeg software audio decoding (AC-3, E-AC-3, Atmos/JOC, DTS, TrueHD, MP2, etc.)
-        // while keeping native hardware video decoding untouched and falling back cleanly on codec errors.
-        val renderersFactory = DefaultRenderersFactory(this)
-            .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-
-        val trackSelector = DefaultTrackSelector(this).apply {
-            parameters = buildUponParameters()
-                .setPreferredAudioLanguages("en", "eng")
-                .setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN)
-                .setExceedAudioConstraintsIfNecessary(true)
-                .setAllowAudioMixedMimeTypeAdaptiveness(true)
-                .setAllowAudioMixedChannelCountAdaptiveness(true)
-                .build()
+        val claimed = if (isLiveStream && reuseLivePreview) {
+            container.livePreviewPlayerManager.claimForFullscreen(channelId, currentStreamUrl)
+        } else {
+            null
         }
 
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(if (isLiveStream) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MOVIE)
-            .build()
+        val player: ExoPlayer
+        if (claimed != null) {
+            startedFromLivePreview = true
+            player = claimed.player
+            exoPlayer = player
+            hlsMediaSourceFactory = claimed.hlsMediaSourceFactory
+            isPlaying = player.isPlaying
+            isBuffering = player.playbackState == Player.STATE_BUFFERING
+            durationMs = player.duration.coerceAtLeast(0L)
+            errorText = null
+        } else {
+            container.livePreviewPlayerManager.releaseAll()
+            val built = PeachyPlayerBuilder.build(
+                appContext = applicationContext,
+                okHttpClient = container.okHttpClient,
+                isLiveContent = isLiveStream,
+                userAgent = userAgent,
+                referrer = referrer
+            )
+            player = built.player
+            exoPlayer = player
+            hlsMediaSourceFactory = built.hlsMediaSourceFactory
+        }
 
-        val player = ExoPlayer.Builder(this, renderersFactory)
-            .setTrackSelector(trackSelector)
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
-            .build()
-        exoPlayer = player
-
-        player.addListener(object : Player.Listener {
+        val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 updatePipParams()
@@ -375,9 +369,15 @@ class PlayerActivity : ComponentActivity() {
                 isBuffering = false
                 errorText = "Stream error: ${error.errorCodeName} (${error.localizedMessage ?: "Unable to play"})"
             }
-        })
+        }
+        playerListener = listener
+        player.addListener(listener)
 
-        playMedia(currentStreamUrl, startPositionMs = if (!isLiveStream) initialResumeMs else 0L)
+        if (claimed != null) {
+            refreshAvailableTracks(player.currentTracks)
+        } else {
+            playMedia(currentStreamUrl, startPositionMs = if (!isLiveStream) initialResumeMs else 0L)
+        }
 
         setContent {
             PeachyStreamTheme(themeId = activeThemeId) {
@@ -546,6 +546,14 @@ class PlayerActivity : ComponentActivity() {
                     onRetry = {
                         errorText = null
                         playMedia(currentStreamUrl, startPositionMs = if (!isLiveStream) currentPositionMs else 0L)
+                    },
+                    onPlayerViewReady = { view ->
+                        fullscreenPlayerView = view
+                        if (startedFromLivePreview) {
+                            container.livePreviewPlayerManager.attachFullscreenView(view)
+                        } else {
+                            view.player = player
+                        }
                     }
                 )
 
@@ -590,22 +598,12 @@ class PlayerActivity : ComponentActivity() {
         errorText = null
         userSelectedAudioTrack = false
         lastAutoEvaluatedAudioSignature = ""
-        player.trackSelectionParameters = player.trackSelectionParameters
-            .buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-            .build()
-        val mediaItem = MediaItem.fromUri(url)
-        val hlsFactory = hlsMediaSourceFactory
-        if (hlsFactory != null && url.contains(".m3u8", ignoreCase = true)) {
-            player.setMediaSource(hlsFactory.createMediaSource(mediaItem))
-        } else {
-            player.setMediaItem(mediaItem)
-        }
-        if (startPositionMs > 0L) {
-            player.seekTo(startPositionMs)
-        }
-        player.prepare()
-        player.playWhenReady = true
+        PeachyPlayerBuilder.prepareMedia(
+            player = player,
+            hlsFactory = hlsMediaSourceFactory,
+            url = url,
+            startPositionMs = startPositionMs
+        )
     }
 
     private fun zapChannel(delta: Int) {
@@ -623,6 +621,9 @@ class PlayerActivity : ComponentActivity() {
         currentSubtitle = "${ch.groupTitle} • #${ch.channelNumber}"
         currentStreamUrl = ch.streamUrl
         showControls = true
+        if (startedFromLivePreview) {
+            (application as PeachyStreamApp).container.livePreviewPlayerManager.updateActiveChannelFromFullscreen(ch)
+        }
         playMedia(ch.streamUrl)
         lifecycleScope.launch {
             (application as PeachyStreamApp).container.repository.markChannelWatched(ch.id)
@@ -822,10 +823,12 @@ class PlayerActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPip = isInPictureInPictureMode
         if (isInPictureInPictureMode) {
+            enteredPipDuringSession = true
             showControls = false
             showChannelDrawer = false
             showTrackDialog = null
         } else {
+            enteredPipDuringSession = false
             hideSystemBars()
         }
         updatePipParams()
@@ -977,18 +980,50 @@ class PlayerActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun finish() {
+        super.finish()
+        if (startedFromLivePreview && isLiveStream && !isInPip && !enteredPipDuringSession) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         // Do NOT pause ExoPlayer in onPause(): Android keeps PiP and multi-window activities
         // in the paused (but still started & visible) state. Playback pauses cleanly in onStop()
         // when the user actually closes PiP or backgrounds the app without PiP.
         persistVodProgress()
+
+        // Hand the shared live player back BEFORE MainActivity.onResume() runs so there is zero stutter.
+        if (isFinishing &&
+            !isChangingConfigurations &&
+            startedFromLivePreview &&
+            isLiveStream &&
+            !isInPip &&
+            !enteredPipDuringSession &&
+            !handedBackToPreview
+        ) {
+            exoPlayer?.let { p ->
+                handedBackToPreview = true
+                playerListener?.let { p.removeListener(it) }
+                playerListener = null
+                (application as PeachyStreamApp).container.livePreviewPlayerManager
+                    .beginReturnToPreview(p, fullscreenPlayerView)
+            }
+        }
     }
 
     override fun onStop() {
         super.onStop()
         persistVodProgress()
-        exoPlayer?.pause()
+        if (!handedBackToPreview) {
+            exoPlayer?.pause()
+        }
     }
 
     override fun onDestroy() {
@@ -997,7 +1032,19 @@ class PlayerActivity : ComponentActivity() {
             pipReceiverRegistered = false
         }
         persistVodProgress()
-        exoPlayer?.release()
+        playerListener?.let { listener ->
+            exoPlayer?.removeListener(listener)
+        }
+        playerListener = null
+        if (!handedBackToPreview) {
+            fullscreenPlayerView?.player = null
+            if (startedFromLivePreview) {
+                (application as PeachyStreamApp).container.livePreviewPlayerManager
+                    .onFullscreenReleased(exoPlayer)
+            }
+            exoPlayer?.release()
+        }
+        fullscreenPlayerView = null
         exoPlayer = null
         super.onDestroy()
     }
@@ -1034,6 +1081,7 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_FALLBACK_STREAM_URL = "extra_fallback_stream_url"
         private const val EXTRA_IS_LIVE = "extra_is_live"
         private const val EXTRA_IS_CATCHUP = "extra_is_catchup"
+        private const val EXTRA_REUSE_LIVE_PREVIEW = "extra_reuse_live_preview"
         private const val EXTRA_CHANNEL_ID = "extra_channel_id"
         private const val EXTRA_VOD_ID = "extra_vod_id"
         private const val EXTRA_EPISODE_ID = "extra_episode_id"
@@ -1048,13 +1096,18 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_SEASON_NUMBER = "extra_season_number"
         private const val EXTRA_EPISODE_NUMBER = "extra_episode_number"
 
-        fun createLiveIntent(context: Context, channel: ChannelEntity): Intent {
+        fun createLiveIntent(
+            context: Context,
+            channel: ChannelEntity,
+            reuseLivePreview: Boolean = false
+        ): Intent {
             return Intent(context, PlayerActivity::class.java).apply {
                 putExtra(EXTRA_TITLE, channel.name)
                 putExtra(EXTRA_SUBTITLE, "${channel.groupTitle} • #${channel.channelNumber}")
                 putExtra(EXTRA_STREAM_URL, channel.streamUrl)
                 putExtra(EXTRA_IS_LIVE, true)
                 putExtra(EXTRA_IS_CATCHUP, false)
+                putExtra(EXTRA_REUSE_LIVE_PREVIEW, reuseLivePreview)
                 putExtra(EXTRA_CHANNEL_ID, channel.id)
                 putExtra(EXTRA_USER_AGENT, channel.userAgent)
                 putExtra(EXTRA_REFERRER, channel.referrer)
@@ -1164,7 +1217,8 @@ private fun PlayerScreenContent(
     onCycleResizeMode: () -> Unit,
     onCycleSpeed: () -> Unit,
     onEnterPip: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onPlayerViewReady: (PlayerView) -> Unit = { it.player = player }
 ) {
     val resizeMode = when (resizeModeIndex) {
         1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -1186,9 +1240,11 @@ private fun PlayerScreenContent(
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
-                    this.player = player
                     useController = false
                     this.resizeMode = resizeMode
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    setKeepContentOnPlayerReset(true)
+                    onPlayerViewReady(this)
                 }
             },
             update = { view ->

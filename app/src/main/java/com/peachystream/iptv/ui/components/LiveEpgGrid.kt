@@ -160,10 +160,13 @@ fun LiveEpgGridView(
     onJumpToNow: () -> Unit,
     onLoadMore: () -> Unit,
     onWatchLive: (ChannelEntity) -> Unit,
+    onWatchLiveFullscreen: ((ChannelEntity) -> Unit)? = null,
     onPlayCatchupProgram: (ChannelEntity, CatchupProgram) -> Unit,
     onOpenCatchup: (ChannelEntity) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
     onChannelLongClick: ((ChannelEntity) -> Unit)? = null,
+    supportsLivePreview: Boolean = false,
+    activePreviewChannelId: Long? = null,
     modifier: Modifier = Modifier
 ) {
     val nowMs = System.currentTimeMillis()
@@ -408,11 +411,19 @@ fun LiveEpgGridView(
                     totalTimelineWidth = totalTimelineWidth,
                     horizontalScrollState = horizontalScrollState,
                     timeFmt = timeFmt,
+                    isPreviewing = supportsLivePreview && channel.id == activePreviewChannelId,
                     onWatchLive = { onWatchLive(channel) },
                     onOpenCatchup = { onOpenCatchup(channel) },
                     onToggleFavorite = { onToggleFavorite(channel) },
                     onChannelLongClick = onChannelLongClick?.let { handler -> { handler(channel) } },
-                    onProgramClick = { prog -> selectedEntry = channel to prog }
+                    onProgramClick = { prog ->
+                        val isLiveNow = nowMs in prog.startTimeMs..prog.endTimeMs
+                        if (supportsLivePreview && isLiveNow) {
+                            onWatchLive(channel)
+                        } else {
+                            selectedEntry = channel to prog
+                        }
+                    }
                 )
             }
 
@@ -444,7 +455,7 @@ fun LiveEpgGridView(
             nowMs = nowMs,
             onWatchLive = {
                 selectedEntry = null
-                onWatchLive(channel)
+                (onWatchLiveFullscreen ?: onWatchLive)(channel)
             },
             onPlayCatchup = {
                 selectedEntry = null
@@ -477,6 +488,7 @@ private fun EpgChannelTimelineRow(
     totalTimelineWidth: Dp,
     horizontalScrollState: androidx.compose.foundation.ScrollState,
     timeFmt: SimpleDateFormat,
+    isPreviewing: Boolean = false,
     onWatchLive: () -> Unit,
     onOpenCatchup: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -499,7 +511,8 @@ private fun EpgChannelTimelineRow(
     ) {
         // Sticky Left Channel Cell
         Surface(
-            color = PeachyColors.SurfaceDark,
+            color = if (isPreviewing) PeachyColors.PeachPrimary.copy(alpha = 0.16f) else PeachyColors.SurfaceDark,
+            border = if (isPreviewing) BorderStroke(1.5.dp, PeachyColors.PeachPrimary) else null,
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
                 .width(CHANNEL_COL_WIDTH)

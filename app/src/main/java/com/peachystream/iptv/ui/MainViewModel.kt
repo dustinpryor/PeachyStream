@@ -108,6 +108,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val prefs = container.preferences
     private val updateManager = container.appUpdateManager
     private val backupManager = container.appBackupManager
+    val livePreviewManager = container.livePreviewPlayerManager
+
+    val previewChannel: StateFlow<ChannelEntity?> = livePreviewManager.previewChannel
+    val previewIsPlaying: StateFlow<Boolean> = livePreviewManager.isPlaying
+    val previewIsBuffering: StateFlow<Boolean> = livePreviewManager.isBuffering
+    val previewIsMuted: StateFlow<Boolean> = livePreviewManager.isMuted
+    val previewErrorText: StateFlow<String?> = livePreviewManager.errorText
 
     private val _isBackupBusy = MutableStateFlow(false)
     val isBackupBusy: StateFlow<Boolean> = _isBackupBusy.asStateFlow()
@@ -441,6 +448,25 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    // --- DEDICATED NOW & NEXT EPG FOR THE ACTIVE MINI-PREVIEW CHANNEL ---
+    val previewChannelNowNext: StateFlow<ChannelNowNext?> = combine(activeProfile, previewChannel) { profile, ch ->
+        profile to ch
+    }.map { (profile, ch) ->
+        if (profile == null || ch == null || ch.tvgId.isBlank()) return@map null
+        val now = System.currentTimeMillis()
+        val progs = repo.getProgramsForTvgIds(
+            profileId = profile.id,
+            tvgIds = listOf(ch.tvgId),
+            windowStartMs = now - 3600_000L,
+            windowEndMs = now + 8L * 3600_000L
+        ).sortedBy { it.startTimeMs }
+        val current = progs.firstOrNull { now in it.startTimeMs..it.endTimeMs }
+        val next = progs.firstOrNull { it.startTimeMs > now }
+        if (current != null || next != null) ChannelNowNext(current, next) else null
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // --- LIVE EPG GRID TIMELINE (PAST + FUTURE) FOR VISIBLE CHANNELS WHEN IN GRID MODE ---
     private val _epgGridShiftHours = MutableStateFlow(0)
@@ -940,6 +966,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun toggleChannelFavorite(channel: ChannelEntity, showFeedback: Boolean = false) {
         val nextFavorite = !channel.isFavorite
+        livePreviewManager.updatePreviewChannelFavorite(channel.id, nextFavorite)
         viewModelScope.launch {
             repo.toggleChannelFavorite(channel.id, nextFavorite)
             _universalSearchRefreshTick.value++
@@ -955,6 +982,27 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun toggleVodFavorite(item: VodItemEntity, showFeedback: Boolean = false) {
         val nextFavorite = !item.isFavorite
+        _relatedVodItems.value = _relatedVodItems.value.map { rel ->
+            if (rel.id == item.id) rel.copy(isFavorite = nextFavorite) else rel
+        }
+        _selectedActorFilmography.value = _selectedActorFilmography.value?.let { film ->
+            film.copy(
+                movies = film.movies.map { credit ->
+                    if (credit.matchedItem?.id == item.id) {
+                        credit.copy(matchedItem = credit.matchedItem.copy(isFavorite = nextFavorite))
+                    } else {
+                        credit
+                    }
+                },
+                shows = film.shows.map { credit ->
+                    if (credit.matchedItem?.id == item.id) {
+                        credit.copy(matchedItem = credit.matchedItem.copy(isFavorite = nextFavorite))
+                    } else {
+                        credit
+                    }
+                }
+            )
+        }
         viewModelScope.launch {
             repo.toggleVodFavorite(item.id, nextFavorite)
             _universalSearchRefreshTick.value++
@@ -1073,6 +1121,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun switchProfile(profileId: Long) {
         viewModelScope.launch {
+            livePreviewManager.releaseAll()
             _parentalUnlocked.value = false
             _authError.value = null
             resetTabFilters()
@@ -1082,6 +1131,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun signOut() {
         viewModelScope.launch {
+            livePreviewManager.releaseAll()
             _parentalUnlocked.value = false
             _authError.value = null
             resetTabFilters()
@@ -1091,6 +1141,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun deleteProfile(profileId: Long) {
         viewModelScope.launch {
+            livePreviewManager.releaseAll()
             resetTabFilters()
             repo.deleteProfile(profileId)
             _statusBanner.value = "Profile removed"

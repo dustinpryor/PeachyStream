@@ -75,7 +75,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -94,6 +96,7 @@ import com.peachystream.iptv.data.remote.VodCastMember
 import com.peachystream.iptv.data.remote.VodRichMetadata
 import com.peachystream.iptv.player.VodResumeHelper
 import com.peachystream.iptv.ui.ListFilterState
+import com.peachystream.iptv.ui.components.ActorQuickActionsDialog
 import com.peachystream.iptv.ui.components.EpisodeQuickActionsDialog
 import com.peachystream.iptv.ui.components.SortOrderDialog
 import com.peachystream.iptv.ui.components.VodQuickActionsDialog
@@ -129,6 +132,7 @@ fun VodScreen(
     onClearVodMetadata: () -> Unit = {},
     onLoadActorFilmography: (VodCastMember) -> Unit = {},
     onClearActorFilmography: () -> Unit = {},
+    onSearchInApp: ((String) -> Unit)? = null,
     onOpenSettings: () -> Unit = {},
     onSearchChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
@@ -523,6 +527,22 @@ fun VodScreen(
             onLoadMetadata = { onLoadVodMetadata(item) },
             onLoadActorFilmography = onLoadActorFilmography,
             onClearActorFilmography = onClearActorFilmography,
+            onToggleRelatedFavorite = onToggleFavorite,
+            onPlayRelatedMovie = { rel, fromStart ->
+                detailHistory = emptyList()
+                selectedVod = null
+                onClearVodMetadata()
+                onPlayMovie(rel, fromStart)
+            },
+            onHideCategory = onHideCategory,
+            onSearchInApp = onSearchInApp?.let { search ->
+                { query ->
+                    detailHistory = emptyList()
+                    selectedVod = null
+                    onClearVodMetadata()
+                    search(query)
+                }
+            },
             onOpenSettings = {
                 detailHistory = emptyList()
                 selectedVod = null
@@ -812,6 +832,10 @@ internal fun VodDetailDialog(
     onLoadMetadata: () -> Unit,
     onLoadActorFilmography: (VodCastMember) -> Unit = {},
     onClearActorFilmography: () -> Unit = {},
+    onToggleRelatedFavorite: (VodItemEntity) -> Unit = {},
+    onPlayRelatedMovie: (VodItemEntity, Boolean) -> Unit = { _, _ -> },
+    onHideCategory: ((String) -> Unit)? = null,
+    onSearchInApp: ((String) -> Unit)? = null,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
     onPlayMovie: (startFromBeginning: Boolean) -> Unit,
@@ -820,8 +844,12 @@ internal fun VodDetailDialog(
 ) {
     val isSeries = item.vodType == VodType.SERIES.name
     val haptics = LocalHapticFeedback.current
+    val clipboardManager = LocalClipboardManager.current
     var quickActionEpisode by remember(item.id) { mutableStateOf<SeriesEpisodeEntity?>(null) }
     var activeActor by remember(item.id) { mutableStateOf<VodCastMember?>(null) }
+    var activeActorInitialTab by remember(item.id) { mutableStateOf(ActorFilmographyTab.ALL) }
+    var longPressedActor by remember(item.id) { mutableStateOf<VodCastMember?>(null) }
+    var longPressedRelatedVod by remember(item.id) { mutableStateOf<VodItemEntity?>(null) }
 
     LaunchedEffect(item.id) {
         onLoadMetadata()
@@ -1270,7 +1298,7 @@ internal fun VodDetailDialog(
                     }
                 }
 
-                // Cast / Actors Section (clickable to view actor's Movies & Shows)
+                // Cast / Actors Section (clickable to view actor's Movies & Shows; press & hold for quick actions)
                 val cast = richMetadata?.cast.orEmpty()
                 if (cast.isNotEmpty()) {
                     item(key = "cast_section") {
@@ -1292,7 +1320,7 @@ internal fun VodDetailDialog(
                                     color = PeachyColors.TextPrimary
                                 )
                                 Text(
-                                    text = "Tap actor for titles",
+                                    text = "Tap or hold actor",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = PeachyColors.PeachSoft
                                 )
@@ -1305,61 +1333,11 @@ internal fun VodDetailDialog(
                                     CastMemberCard(
                                         member = member,
                                         onClick = {
+                                            activeActorInitialTab = ActorFilmographyTab.ALL
                                             activeActor = member
                                             onLoadActorFilmography(member)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Related Titles Section (clickable cards linking directly to each related movie or show)
-                if (relatedVodItems.isNotEmpty()) {
-                    item(key = "related_titles_section") {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = PeachyColors.PeachPrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Related Titles",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = PeachyColors.TextPrimary
-                                    )
-                                }
-                                Text(
-                                    text = "${relatedVodItems.size} in library",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PeachyColors.PeachSoft
-                                )
-                            }
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(relatedVodItems, key = { "rel_${it.id}" }) { related ->
-                                    RelatedVodCard(
-                                        item = related,
-                                        onClick = { onSelectRelatedVod(related) }
+                                        },
+                                        onLongClick = { longPressedActor = member }
                                     )
                                 }
                             }
@@ -1598,6 +1576,61 @@ internal fun VodDetailDialog(
                         }
                     }
                 }
+
+                // Related Titles Section (at the bottom of the page, below the episode list for Shows)
+                if (relatedVodItems.isNotEmpty()) {
+                    item(key = "related_titles_section") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = PeachyColors.PeachPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Related Titles",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PeachyColors.TextPrimary
+                                    )
+                                }
+                                Text(
+                                    text = "${relatedVodItems.size} in library • Hold for options",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PeachyColors.PeachSoft
+                                )
+                            }
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(relatedVodItems, key = { "rel_${it.id}" }) { related ->
+                                    RelatedVodCard(
+                                        item = related,
+                                        onClick = { onSelectRelatedVod(related) },
+                                        onLongClick = { longPressedRelatedVod = related }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1614,6 +1647,35 @@ internal fun VodDetailDialog(
         )
     }
 
+    longPressedActor?.let { actor ->
+        ActorQuickActionsDialog(
+            actorName = actor.name,
+            characterName = actor.character,
+            onViewAllTitles = {
+                activeActorInitialTab = ActorFilmographyTab.ALL
+                activeActor = actor
+                onLoadActorFilmography(actor)
+            },
+            onViewMoviesOnly = {
+                activeActorInitialTab = ActorFilmographyTab.MOVIES
+                activeActor = actor
+                onLoadActorFilmography(actor)
+            },
+            onViewShowsOnly = {
+                activeActorInitialTab = ActorFilmographyTab.SHOWS
+                activeActor = actor
+                onLoadActorFilmography(actor)
+            },
+            onSearchLibrary = onSearchInApp?.let { search ->
+                { search(actor.name) }
+            },
+            onCopyName = {
+                clipboardManager.setText(AnnotatedString(actor.name))
+            },
+            onDismiss = { longPressedActor = null }
+        )
+    }
+
     activeActor?.let { actor ->
         ActorFilmographyDialog(
             actor = actor,
@@ -1621,10 +1683,14 @@ internal fun VodDetailDialog(
             isLoading = isLoadingActorFilmography,
             errorMessage = actorFilmographyError,
             hasTmdbApiKey = hasTmdbApiKey,
+            initialTab = activeActorInitialTab,
             onSelectLibraryTitle = { matched ->
                 activeActor = null
                 onClearActorFilmography()
                 onSelectRelatedVod(matched)
+            },
+            onLongClickLibraryTitle = { matched ->
+                longPressedRelatedVod = matched
             },
             onOpenSettings = {
                 activeActor = null
@@ -1635,6 +1701,25 @@ internal fun VodDetailDialog(
                 activeActor = null
                 onClearActorFilmography()
             }
+        )
+    }
+
+    longPressedRelatedVod?.let { rel ->
+        VodQuickActionsDialog(
+            item = rel,
+            onToggleFavorite = { onToggleRelatedFavorite(rel) },
+            onOpenDetails = {
+                activeActor = null
+                onClearActorFilmography()
+                onSelectRelatedVod(rel)
+            },
+            onPlayMovie = if (rel.vodType == VodType.MOVIE.name) {
+                { fromStart -> onPlayRelatedMovie(rel, fromStart) }
+            } else {
+                null
+            },
+            onHideCategory = onHideCategory,
+            onDismiss = { longPressedRelatedVod = null }
         )
     }
 }
@@ -1675,18 +1760,27 @@ private fun CreditLine(label: String, value: String) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CastMemberCard(
     member: VodCastMember,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = PeachyColors.SurfaceDark,
         modifier = Modifier
             .width(120.dp)
             .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
@@ -1746,11 +1840,14 @@ private fun CastMemberCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RelatedVodCard(
     item: VodItemEntity,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val isSeries = item.vodType == VodType.SERIES.name
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -1758,7 +1855,13 @@ private fun RelatedVodCard(
         modifier = Modifier
             .width(122.dp)
             .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
     ) {
         Column {
             Box(
@@ -1821,6 +1924,25 @@ private fun RelatedVodCard(
                         )
                     }
                 }
+
+                if (item.isFavorite) {
+                    Surface(
+                        color = PeachyColors.ObsidianBg.copy(alpha = 0.85f),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = "Favorite",
+                            tint = PeachyColors.AmberStar,
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(12.dp)
+                        )
+                    }
+                }
             }
 
             Column(modifier = Modifier.padding(8.dp)) {
@@ -1862,11 +1984,13 @@ private fun ActorFilmographyDialog(
     isLoading: Boolean,
     errorMessage: String?,
     hasTmdbApiKey: Boolean,
+    initialTab: ActorFilmographyTab = ActorFilmographyTab.ALL,
     onSelectLibraryTitle: (VodItemEntity) -> Unit,
+    onLongClickLibraryTitle: (VodItemEntity) -> Unit = {},
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedTab by remember(actor.name, actor.personId) { mutableStateOf(ActorFilmographyTab.ALL) }
+    var selectedTab by remember(actor.name, actor.personId, initialTab) { mutableStateOf(initialTab) }
     var expandBio by remember(actor.name, actor.personId) { mutableStateOf(false) }
 
     val displayName = filmography?.actorName?.ifBlank { actor.name } ?: actor.name
@@ -2114,6 +2238,9 @@ private fun ActorFilmographyDialog(
                                     credit = credit,
                                     onOpenInLibrary = credit.matchedItem?.let { matched ->
                                         { onSelectLibraryTitle(matched) }
+                                    },
+                                    onLongClickInLibrary = credit.matchedItem?.let { matched ->
+                                        { onLongClickLibraryTitle(matched) }
                                     }
                                 )
                             }
@@ -2145,6 +2272,9 @@ private fun ActorFilmographyDialog(
                                     credit = credit,
                                     onOpenInLibrary = credit.matchedItem?.let { matched ->
                                         { onSelectLibraryTitle(matched) }
+                                    },
+                                    onLongClickInLibrary = credit.matchedItem?.let { matched ->
+                                        { onLongClickLibraryTitle(matched) }
                                     }
                                 )
                             }
@@ -2206,11 +2336,14 @@ private fun ActorFilmographyDialog(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ActorCreditRow(
     credit: LinkedVodCredit,
-    onOpenInLibrary: (() -> Unit)?
+    onOpenInLibrary: (() -> Unit)?,
+    onLongClickInLibrary: (() -> Unit)? = null
 ) {
+    val haptics = LocalHapticFeedback.current
     val inLibrary = onOpenInLibrary != null
     val isSeries = credit.vodType == VodType.SERIES
     Surface(
@@ -2222,7 +2355,15 @@ private fun ActorCreditRow(
                 if (onOpenInLibrary != null) {
                     Modifier
                         .tvFocusHighlight(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenInLibrary)
+                        .combinedClickable(
+                            onClick = onOpenInLibrary,
+                            onLongClick = onLongClickInLibrary?.let { handler ->
+                                {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    handler()
+                                }
+                            }
+                        )
                 } else {
                     Modifier
                 }

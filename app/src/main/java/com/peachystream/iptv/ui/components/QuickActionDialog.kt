@@ -12,12 +12,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -528,3 +533,75 @@ fun <T> SortOrderDialog(
     )
 }
 
+@Composable
+fun ActorQuickActionsDialog(
+    actorName: String,
+    characterName: String,
+    onViewAllTitles: () -> Unit,
+    onViewMoviesOnly: () -> Unit,
+    onViewShowsOnly: () -> Unit,
+    onSearchLibrary: (() -> Unit)? = null,
+    onCopyName: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    val options = buildList {
+        add(
+            QuickActionOption(
+                id = "all_titles",
+                label = "View Movies & Shows",
+                supportingText = "Open full filmography",
+                icon = Icons.Filled.Person,
+                tint = PeachyColors.PeachPrimary,
+                onClick = onViewAllTitles
+            )
+        )
+        add(
+            QuickActionOption(
+                id = "movies_only",
+                label = "View Movies Only",
+                icon = Icons.Filled.Movie,
+                tint = PeachyColors.PeachSoft,
+                onClick = onViewMoviesOnly
+            )
+        )
+        add(
+            QuickActionOption(
+                id = "shows_only",
+                label = "View TV Shows Only",
+                icon = Icons.Filled.Tv,
+                tint = PeachyColors.PeachSoft,
+                onClick = onViewShowsOnly
+            )
+        )
+        if (onSearchLibrary != null) {
+            add(
+                QuickActionOption(
+                    id = "search_library",
+                    label = "Search Library for \"$actorName\"",
+                    supportingText = "Find matching channels, movies & shows",
+                    icon = Icons.Filled.Search,
+                    tint = PeachyColors.PeachPrimary,
+                    onClick = onSearchLibrary
+                )
+            )
+        }
+        if (onCopyName != null) {
+            add(
+                QuickActionOption(
+                    id = "copy_name",
+                    label = "Copy Actor Name",
+                    icon = Icons.Filled.ContentCopy,
+                    tint = PeachyColors.TextSecondary,
+                    onClick = onCopyName
+                )
+            )
+        }
+    }
+
+    QuickActionMenuDialog(
+        title = actorName,
+        subtitle = if (characterName.isNotBlank()) "as $characterName" else "Cast & Actor",
+        options = options,
+        onDismiss = onDismiss
+    )
+}

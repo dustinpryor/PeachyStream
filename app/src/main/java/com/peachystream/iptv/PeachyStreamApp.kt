@@ -12,6 +12,7 @@ import com.peachystream.iptv.data.repository.IptvRepository
 import com.peachystream.iptv.data.sports.SportsFeedClient
 import com.peachystream.iptv.data.sync.BackgroundSyncScheduler
 import com.peachystream.iptv.data.update.AppUpdateManager
+import com.peachystream.iptv.player.LivePreviewPlayerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,6 +40,7 @@ class AppContainer(application: Application) {
     val sportsFeedClient: SportsFeedClient = SportsFeedClient(okHttpClient)
     val appUpdateManager: AppUpdateManager = AppUpdateManager(okHttpClient)
     val appBackupManager: AppBackupManager = AppBackupManager(appContext, database, preferences)
+    val livePreviewPlayerManager: LivePreviewPlayerManager = LivePreviewPlayerManager(appContext, okHttpClient)
 }
 
 class PeachyStreamApp : Application() {

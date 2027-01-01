@@ -1,18 +1,17 @@
-## What's New in PeachyStream v1.0.15
+## What's New in PeachyStream v1.0.16
 
-### Related Titles on VOD Info Pages
-- **Clickable Related Titles Shelf**: Movie and TV Show info pages now display a **Related Titles** row linking directly to related movies and shows in your library (combining TMDB recommendations & similar titles with smart local genre/category matching so it works with or without a TMDB API key).
-- **Seamless In-Page Navigation**: Tap any related title to jump straight to its details page, with a built-in **Back** button in the hero header to return to previous titles.
+### Live TV Mini Preview for Tablets & Android TV
+- **One Tap to Preview, Second Tap for Full Screen**: On tablets and Android TVs (phones stay direct-to-fullscreen), tapping any channel in **Cards** or **EPG Grid** view opens a live mini preview window at the top of the guide with real-time **Now & Up Next** EPG program details, time remaining, progress bar, description, and quick **Mute / Favorite / Catch-Up / Close** controls.
+- **Zero-Stutter Seamless Handoff**: Tapping the same channel a second time (or tapping **Full Screen**) transfers the live stream surface directly to the fullscreen player using a shared ExoPlayer instance—no pauses, no rebuffering, and no blank flash when entering or backing out of fullscreen.
+- **Compact Guide Toolbar**: While previewing, the Live TV toolbar condenses neatly so plenty of channels and EPG rows stay visible below.
 
-### Clickable Actors & Filmography (Sorted by Movies & Shows)
-- **Explore Any Actor's Titles**: Tap any cast member under **Cast & Actors** to open their full filmography modal with bio, character roles, and filter tabs for **All**, **Movies**, and **Shows**.
-- **Direct Library Links**: Titles available in your IPTV library are highlighted at the top with an **Open** badge—tap any matched movie or show to open its info page immediately.
-
-### 14 Fun App Themes (Including All Website Palettes)
-- **8 Brand-New Themes**: Expanded from 6 to **14 themes** in **Profiles & Settings → App Theme Colors**, including the website's **Sunset Coral** and **Warm Slate** palettes plus **True AMOLED**, **Crimson Cinema**, **Neon Arcade**, **Mango Tropic**, **Sakura Light**, and **Matcha Cream** (light & dark options).
+### Related Titles Layout & Press-and-Hold Quick Actions
+- **Related Titles Below Episodes on TV Shows**: Moved the **Related Titles** shelf to the bottom of the info page so TV Shows list all seasons and episodes before related recommendations.
+- **Press-and-Hold on Related Titles**: Long-press any Related Title card (or matched in-library title in an actor's filmography) to add/remove Favorites, Play/Resume movies, open Details, or hide its category.
+- **Press-and-Hold on Cast & Actors**: Long-press any actor card to jump straight to **Movies & Shows**, **Movies Only**, **TV Shows Only**, **Search Library**, or **Copy Actor Name**.
 
 ---
 
 ### Install / Update
 - **In-App Updater**: Open **Profiles & Settings → App Updates** (or tap the update prompt on launch) to download and install directly over v1.0.11+ with the permanent release signature.
-- **Android TV / Fire TV**: Install via permanent Downloader code **`4119288`** (always downloads the latest build automatically), or grab `PeachyStream-latest.apk` / `PeachyStream-v1.0.15.apk` from Assets below.
+- **Android TV / Fire TV**: Install via permanent Downloader code **`4119288`** (always downloads the latest build automatically), or grab `PeachyStream-latest.apk` / `PeachyStream-v1.0.16.apk` from Assets below.
