@@ -183,6 +183,39 @@ class IptvRepository(
         vodDao.searchVodSnapshot(profileId, vodType.name, query, hideAdult, limit)
     }
 
+    suspend fun getRelatedVodCandidates(
+        profileId: Long,
+        vodType: VodType,
+        categoryName: String,
+        excludeId: Long,
+        hideAdult: Boolean,
+        limit: Int = 240
+    ): List<VodItemEntity> = withContext(Dispatchers.IO) {
+        vodDao.getRelatedCandidates(profileId, vodType.name, categoryName, excludeId, hideAdult, limit)
+    }
+
+    suspend fun findVodByTitleFragment(
+        profileId: Long,
+        query: String,
+        hideAdult: Boolean,
+        limit: Int = 16
+    ): List<VodItemEntity> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext emptyList()
+        vodDao.findVodByTitleFragment(profileId, clean, hideAdult, limit)
+    }
+
+    suspend fun searchVodByActorKeyword(
+        profileId: Long,
+        actorName: String,
+        hideAdult: Boolean,
+        limit: Int = 40
+    ): List<VodItemEntity> = withContext(Dispatchers.IO) {
+        val clean = actorName.trim()
+        if (clean.length < 3) return@withContext emptyList()
+        vodDao.searchVodByActorKeyword(profileId, clean, hideAdult, limit)
+    }
+
     fun observeAllVodCategories(profileId: Long, vodType: VodType, hideAdult: Boolean): Flow<List<String>> =
         vodDao.observeAllCategories(profileId, vodType.name, hideAdult)
 

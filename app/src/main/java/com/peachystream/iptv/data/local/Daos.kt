@@ -710,6 +710,82 @@ interface VodDao {
     @Query("UPDATE vod_items SET profileId = :targetProfileId WHERE profileId = :stagingProfileId AND vodType = :vodType")
     suspend fun promoteStagedForProfileByType(stagingProfileId: Long, targetProfileId: Long, vodType: String)
 
+    @Query(
+        """
+        SELECT * FROM vod_items
+        WHERE profileId = :profileId
+          AND id != :excludeId
+          AND (:hideAdult = 0 OR isAdult = 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM hidden_categories hc
+            WHERE hc.profileId = vod_items.profileId
+              AND hc.scope = vod_items.vodType
+              AND hc.categoryName = vod_items.categoryName
+          )
+          AND (categoryName = :categoryName OR vodType = :vodType)
+        ORDER BY
+          CASE WHEN categoryName = :categoryName THEN 0 ELSE 1 END,
+          CASE WHEN vodType = :vodType THEN 0 ELSE 1 END,
+          CAST(rating AS REAL) DESC,
+          releaseYear DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRelatedCandidates(
+        profileId: Long,
+        vodType: String,
+        categoryName: String,
+        excludeId: Long,
+        hideAdult: Boolean,
+        limit: Int = 240
+    ): List<VodItemEntity>
+
+    @Query(
+        """
+        SELECT * FROM vod_items
+        WHERE profileId = :profileId
+          AND (:hideAdult = 0 OR isAdult = 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM hidden_categories hc
+            WHERE hc.profileId = vod_items.profileId
+              AND hc.scope = vod_items.vodType
+              AND hc.categoryName = vod_items.categoryName
+          )
+          AND name LIKE '%' || :query || '%'
+        ORDER BY CAST(rating AS REAL) DESC, releaseYear DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun findVodByTitleFragment(
+        profileId: Long,
+        query: String,
+        hideAdult: Boolean,
+        limit: Int = 16
+    ): List<VodItemEntity>
+
+    @Query(
+        """
+        SELECT * FROM vod_items
+        WHERE profileId = :profileId
+          AND (:hideAdult = 0 OR isAdult = 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM hidden_categories hc
+            WHERE hc.profileId = vod_items.profileId
+              AND hc.scope = vod_items.vodType
+              AND hc.categoryName = vod_items.categoryName
+          )
+          AND (plot LIKE '%' || :actorName || '%' OR name LIKE '%' || :actorName || '%')
+        ORDER BY releaseYear DESC, name COLLATE NOCASE ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchVodByActorKeyword(
+        profileId: Long,
+        actorName: String,
+        hideAdult: Boolean,
+        limit: Int = 40
+    ): List<VodItemEntity>
+
     @Query("DELETE FROM vod_items WHERE profileId = :profileId AND vodType = :vodType")
     suspend fun deleteForProfileByType(profileId: Long, vodType: String)
 

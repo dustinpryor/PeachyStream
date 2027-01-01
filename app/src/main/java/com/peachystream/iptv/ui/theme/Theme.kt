@@ -182,6 +182,182 @@ enum class AppThemePreset(
             textSecondary = Color(0xFFC1AED6),
             borderSubtle = Color(0xFF51386E)
         )
+    ),
+    SUNSET_CORAL(
+        id = "SUNSET_CORAL",
+        displayName = "Sunset Coral",
+        subtitle = "Rose espresso & coral glow",
+        palette = PeachyPalette(
+            isLight = false,
+            background = Color(0xFF160C0E),
+            surface = Color(0xFF231317),
+            surfaceElevated = Color(0xFF311A20),
+            surfaceHighlight = Color(0xFF44242C),
+            primary = Color(0xFFFF6B7A),
+            onPrimary = Color(0xFF1C080B),
+            coralSecondary = Color(0xFFFF9B71),
+            softAccent = Color(0xFFFFC4CB),
+            liveEmerald = Color(0xFF34D399),
+            liveRed = Color(0xFFFF4D67),
+            amberStar = Color(0xFFFFD166),
+            textPrimary = Color(0xFFFAF0F2),
+            textSecondary = Color(0xFFC7A1A8),
+            borderSubtle = Color(0xFF59313B)
+        )
+    ),
+    WARM_SLATE(
+        id = "WARM_SLATE",
+        displayName = "Warm Slate",
+        subtitle = "Charcoal slate & honey gold",
+        palette = PeachyPalette(
+            isLight = false,
+            background = Color(0xFF131416),
+            surface = Color(0xFF1D1F23),
+            surfaceElevated = Color(0xFF272A30),
+            surfaceHighlight = Color(0xFF343840),
+            primary = Color(0xFFF3B562),
+            onPrimary = Color(0xFF1A1207),
+            coralSecondary = Color(0xFFE88B5A),
+            softAccent = Color(0xFFFFE0B2),
+            liveEmerald = Color(0xFF3DD68C),
+            liveRed = Color(0xFFFF5A6E),
+            amberStar = Color(0xFFFFD166),
+            textPrimary = Color(0xFFF2F3F5),
+            textSecondary = Color(0xFFA2A8B3),
+            borderSubtle = Color(0xFF3C414A)
+        )
+    ),
+    TRUE_AMOLED(
+        id = "TRUE_AMOLED",
+        displayName = "True AMOLED",
+        subtitle = "Pitch black OLED & crisp peach",
+        palette = PeachyPalette(
+            isLight = false,
+            background = Color(0xFF000000),
+            surface = Color(0xFF0D0D0F),
+            surfaceElevated = Color(0xFF17171B),
+            surfaceHighlight = Color(0xFF24242A),
+            primary = Color(0xFFFF8A5B),
+            onPrimary = Color(0xFF1A0B05),
+            coralSecondary = Color(0xFFFF5E7E),
+            softAccent = Color(0xFFFFCEB8),
+            liveEmerald = Color(0xFF34D399),
+            liveRed = Color(0xFFFF4757),
+            amberStar = Color(0xFFFFD166),
+            textPrimary = Color(0xFFFFFFFF),
+            textSecondary = Color(0xFFA1A1AA),
+            borderSubtle = Color(0xFF2A2A32)
+        )
+    ),
+    CRIMSON_CINEMA(
+        id = "CRIMSON_CINEMA",
+        displayName = "Crimson Cinema",
+        subtitle = "Theater velvet & ruby red",
+        palette = PeachyPalette(
+            isLight = false,
+            background = Color(0xFF14090B),
+            surface = Color(0xFF210E12),
+            surfaceElevated = Color(0xFF30151B),
+            surfaceHighlight = Color(0xFF451E26),
+            primary = Color(0xFFFF4D5A),
+            onPrimary = Color(0xFF1F0608),
+            coralSecondary = Color(0xFFFF965A),
+            softAccent = Color(0xFFFFBCC2),
+            liveEmerald = Color(0xFF34D399),
+            liveRed = Color(0xFFFF3B4E),
+            amberStar = Color(0xFFFFC857),
+            textPrimary = Color(0xFFFFF3F4),
+            textSecondary = Color(0xFFCFA5AA),
+            borderSubtle = Color(0xFF5A2933)
+        )
+    ),
+    NEON_ARCADE(
+        id = "NEON_ARCADE",
+        displayName = "Neon Arcade",
+        subtitle = "Synthwave indigo & electric pink",
+        palette = PeachyPalette(
+            isLight = false,
+            background = Color(0xFF0C0B1D),
+            surface = Color(0xFF151430),
+            surfaceElevated = Color(0xFF201E45),
+            surfaceHighlight = Color(0xFF2D2A5E),
+            primary = Color(0xFFFF4FA8),
+            onPrimary = Color(0xFF1E0513),
+            coralSecondary = Color(0xFF3CE8FF),
+            softAccent = Color(0xFFFFB8DC),
+            liveEmerald = Color(0xFF34F5B5),
+            liveRed = Color(0xFFFF5A79),
+            amberStar = Color(0xFFFFE066),
+            textPrimary = Color(0xFFF6F5FF),
+            textSecondary = Color(0xFFA9A5D6),
+            borderSubtle = Color(0xFF3C3878)
+        )
+    ),
+    MANGO_TROPIC(
+        id = "MANGO_TROPIC",
+        displayName = "Mango Tropic",
+        subtitle = "Cacao dark & sunny mango",
+        palette = PeachyPalette(
+            isLight = false,
+            background = Color(0xFF191208),
+            surface = Color(0xFF261C0D),
+            surfaceElevated = Color(0xFF362813),
+            surfaceHighlight = Color(0xFF4A361A),
+            primary = Color(0xFFFFB703),
+            onPrimary = Color(0xFF241600),
+            coralSecondary = Color(0xFFFB8500),
+            softAccent = Color(0xFFFFE599),
+            liveEmerald = Color(0xFF34D399),
+            liveRed = Color(0xFFFF5A5F),
+            amberStar = Color(0xFFFFD166),
+            textPrimary = Color(0xFFFFFBF0),
+            textSecondary = Color(0xFFD6C29C),
+            borderSubtle = Color(0xFF614722)
+        )
+    ),
+    SAKURA_LIGHT(
+        id = "SAKURA_LIGHT",
+        displayName = "Sakura Light",
+        subtitle = "Blossom daylight & rose berry",
+        palette = PeachyPalette(
+            isLight = true,
+            background = Color(0xFFFFF4F7),
+            surface = Color(0xFFFFE6EE),
+            surfaceElevated = Color(0xFFFFD6E3),
+            surfaceHighlight = Color(0xFFFFC2D6),
+            primary = Color(0xFFD93870),
+            onPrimary = Color(0xFFFFF8FA),
+            coralSecondary = Color(0xFFE8634A),
+            softAccent = Color(0xFF8F1D47),
+            liveEmerald = Color(0xFF0E9F6E),
+            liveRed = Color(0xFFD92D4B),
+            amberStar = Color(0xFFD9820B),
+            textPrimary = Color(0xFF2B101A),
+            textSecondary = Color(0xFF7D455A),
+            borderSubtle = Color(0xFFEBB0C4)
+        )
+    ),
+    MATCHA_CREAM(
+        id = "MATCHA_CREAM",
+        displayName = "Matcha Cream",
+        subtitle = "Calm sage light & botanical green",
+        palette = PeachyPalette(
+            isLight = true,
+            background = Color(0xFFF3F8F2),
+            surface = Color(0xFFE4EFE2),
+            surfaceElevated = Color(0xFFD4E5D1),
+            surfaceHighlight = Color(0xFFC0D9BC),
+            primary = Color(0xFF2B8257),
+            onPrimary = Color(0xFFF5FBF7),
+            coralSecondary = Color(0xFF1F9D8B),
+            softAccent = Color(0xFF1A5739),
+            liveEmerald = Color(0xFF0E9F6E),
+            liveRed = Color(0xFFD92D4B),
+            amberStar = Color(0xFFC97B0C),
+            textPrimary = Color(0xFF13261B),
+            textSecondary = Color(0xFF4C6B57),
+            borderSubtle = Color(0xFFADC9A9)
+        )
     );
 
     companion object {

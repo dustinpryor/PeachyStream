@@ -21,7 +21,38 @@ import java.util.concurrent.ConcurrentHashMap
 data class VodCastMember(
     val name: String,
     val character: String = "",
-    val profileUrl: String? = null
+    val profileUrl: String? = null,
+    val personId: Long = 0L
+)
+
+data class TmdbRelatedHint(
+    val tmdbId: Long = 0L,
+    val title: String,
+    val vodType: VodType,
+    val releaseYear: String = "",
+    val rating: String = "",
+    val posterUrl: String? = null
+)
+
+data class ActorCreditItem(
+    val tmdbId: Long = 0L,
+    val title: String,
+    val vodType: VodType,
+    val character: String = "",
+    val releaseYear: String = "",
+    val rating: String = "",
+    val popularity: Double = 0.0,
+    val posterUrl: String? = null
+)
+
+data class ActorFilmography(
+    val personId: Long = 0L,
+    val name: String,
+    val profileUrl: String? = null,
+    val biography: String = "",
+    val knownForDepartment: String = "",
+    val movies: List<ActorCreditItem> = emptyList(),
+    val shows: List<ActorCreditItem> = emptyList()
 )
 
 data class VodRichMetadata(
@@ -37,6 +68,7 @@ data class VodRichMetadata(
     val creators: List<String> = emptyList(),
     val writers: List<String> = emptyList(),
     val cast: List<VodCastMember> = emptyList(),
+    val relatedTitles: List<TmdbRelatedHint> = emptyList(),
     val networksOrStudios: List<String> = emptyList(),
     val status: String = "",
     val numberOfSeasons: Int = 0,
@@ -59,6 +91,7 @@ data class VodRichMetadata(
             creators = creators.ifEmpty { fallback.creators },
             writers = writers.ifEmpty { fallback.writers },
             cast = cast.ifEmpty { fallback.cast },
+            relatedTitles = relatedTitles.ifEmpty { fallback.relatedTitles },
             networksOrStudios = networksOrStudios.ifEmpty { fallback.networksOrStudios },
             status = status.ifBlank { fallback.status },
             numberOfSeasons = if (numberOfSeasons > 0) numberOfSeasons else fallback.numberOfSeasons,
@@ -78,6 +111,7 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
 
     private val cache = ConcurrentHashMap<String, VodRichMetadata>()
     private val imdbIdCache = ConcurrentHashMap<String, String>()
+    private val actorCache = ConcurrentHashMap<String, ActorFilmography>()
 
     suspend fun resolveImdbId(
         rawTitle: String,
@@ -162,9 +196,130 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
         }
     }
 
+    suspend fun fetchActorFilmography(
+        personId: Long,
+        actorName: String,
+        profileUrlHint: String? = null,
+        apiKey: String
+    ): Result<ActorFilmography?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanKey = apiKey.trim()
+            val cleanName = actorName.trim()
+            if (cleanKey.isBlank() || (personId <= 0L && cleanName.isBlank())) return@runCatching null
+
+            val cacheKey = "${personId}:${cleanName.lowercase()}:${cleanKey.takeLast(6)}"
+            actorCache[cacheKey]?.let { return@runCatching it }
+
+            val isBearerToken = isV4ReadAccessToken(cleanKey)
+            val resolvedPersonId = if (personId > 0L) {
+                personId
+            } else {
+                searchPersonId(cleanName, cleanKey, isBearerToken)
+            } ?: return@runCatching null
+
+            val urlBuilder = StringBuilder("$TMDB_API_BASE/person/$resolvedPersonId?language=en-US&append_to_response=combined_credits")
+            if (!isBearerToken) {
+                urlBuilder.append("&api_key=${enc(cleanKey)}")
+            }
+            val root = getJsonObject(urlBuilder.toString(), if (isBearerToken) cleanKey else null)
+
+            val resolvedName = root["name"].asStringOrEmpty().ifBlank { cleanName }
+            val bio = root["biography"].asStringOrEmpty().trim()
+            val knownFor = root["known_for_department"].asStringOrEmpty().trim()
+            val profilePath = root["profile_path"].asStringOrEmpty()
+            val resolvedProfile = profilePath.takeIf { it.isNotBlank() }?.let { "$TMDB_IMG_PROFILE$it" }
+                ?: profileUrlHint
+
+            val combinedCredits = root["combined_credits"] as? JsonObject
+            val castArr = combinedCredits?.get("cast") as? JsonArray
+
+            val seenMovieIds = HashSet<Long>()
+            val seenShowIds = HashSet<Long>()
+            val movies = mutableListOf<ActorCreditItem>()
+            val shows = mutableListOf<ActorCreditItem>()
+
+            castArr?.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val mediaType = obj["media_type"].asStringOrEmpty().lowercase(Locale.US)
+                val id = obj["id"].asStringOrEmpty().toLongOrNull() ?: 0L
+                val isMovie = mediaType == "movie"
+                val isShow = mediaType == "tv"
+                if (!isMovie && !isShow) return@forEach
+
+                val title = if (isMovie) {
+                    obj["title"].asStringOrEmpty().ifBlank { obj["original_title"].asStringOrEmpty() }
+                } else {
+                    obj["name"].asStringOrEmpty().ifBlank { obj["original_name"].asStringOrEmpty() }
+                }
+                if (title.isBlank()) return@forEach
+
+                if (isMovie && id > 0L && !seenMovieIds.add(id)) return@forEach
+                if (isShow && id > 0L && !seenShowIds.add(id)) return@forEach
+
+                val releaseYear = (if (isMovie) obj["release_date"] else obj["first_air_date"])
+                    .asStringOrEmpty()
+                    .take(4)
+                val voteAverage = obj["vote_average"].asDoubleOrNull() ?: 0.0
+                val rating = if (voteAverage > 0.0) String.format(Locale.US, "%.1f", voteAverage) else ""
+                val popularity = obj["popularity"].asDoubleOrNull() ?: 0.0
+                val posterPath = obj["poster_path"].asStringOrEmpty()
+                val character = obj["character"].asStringOrEmpty().trim()
+
+                val credit = ActorCreditItem(
+                    tmdbId = id,
+                    title = title,
+                    vodType = if (isMovie) VodType.MOVIE else VodType.SERIES,
+                    character = character,
+                    releaseYear = releaseYear,
+                    rating = rating,
+                    popularity = popularity,
+                    posterUrl = posterPath.takeIf { it.isNotBlank() }?.let { "$TMDB_IMG_POSTER$it" }
+                )
+                if (isMovie) movies.add(credit) else shows.add(credit)
+            }
+
+            val sortedMovies = movies.sortedWith(
+                compareByDescending<ActorCreditItem> { it.popularity }
+                    .thenByDescending { it.releaseYear }
+            ).take(40)
+            val sortedShows = shows.sortedWith(
+                compareByDescending<ActorCreditItem> { it.popularity }
+                    .thenByDescending { it.releaseYear }
+            ).take(40)
+
+            val result = ActorFilmography(
+                personId = resolvedPersonId,
+                name = resolvedName,
+                profileUrl = resolvedProfile,
+                biography = bio,
+                knownForDepartment = knownFor,
+                movies = sortedMovies,
+                shows = sortedShows
+            )
+            actorCache[cacheKey] = result
+            result
+        }
+    }
+
+    private fun searchPersonId(
+        actorName: String,
+        apiKey: String,
+        isBearerToken: Boolean
+    ): Long? {
+        val urlBuilder = StringBuilder("$TMDB_API_BASE/search/person?query=${enc(actorName)}&language=en-US&page=1")
+        if (!isBearerToken) {
+            urlBuilder.append("&api_key=${enc(apiKey)}")
+        }
+        val root = getJsonObject(urlBuilder.toString(), if (isBearerToken) apiKey else null)
+        val results = root["results"] as? JsonArray ?: return null
+        val first = results.firstOrNull() as? JsonObject ?: return null
+        return first["id"].asStringOrEmpty().toLongOrNull()
+    }
+
     fun clearCache() {
         cache.clear()
         imdbIdCache.clear()
+        actorCache.clear()
     }
 
     private fun searchBestMatchId(
@@ -203,7 +358,7 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
         imdbCacheKey: String = ""
     ): VodRichMetadata? {
         val endpoint = if (vodType == VodType.MOVIE) "movie/$tmdbId" else "tv/$tmdbId"
-        val urlBuilder = StringBuilder("$TMDB_API_BASE/$endpoint?language=en-US&append_to_response=credits,external_ids")
+        val urlBuilder = StringBuilder("$TMDB_API_BASE/$endpoint?language=en-US&append_to_response=credits,external_ids,recommendations,similar")
         if (!isBearerToken) {
             urlBuilder.append("&api_key=${enc(apiKey)}")
         }
@@ -290,14 +445,54 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
                 if (name.isBlank()) return@mapNotNull null
                 val character = obj["character"].asStringOrEmpty()
                 val profilePath = obj["profile_path"].asStringOrEmpty()
+                val personId = obj["id"].asStringOrEmpty().toLongOrNull() ?: 0L
                 VodCastMember(
                     name = name,
                     character = character,
-                    profileUrl = profilePath.takeIf { it.isNotBlank() }?.let { "$TMDB_IMG_PROFILE$it" }
+                    profileUrl = profilePath.takeIf { it.isNotBlank() }?.let { "$TMDB_IMG_PROFILE$it" },
+                    personId = personId
                 )
             }
-            ?.take(12)
+            ?.take(14)
             ?: emptyList()
+
+        val seenRelated = HashSet<Long>()
+        val relatedHints = mutableListOf<TmdbRelatedHint>()
+        fun collectRelated(blockName: String) {
+            val arr = (root[blockName] as? JsonObject)?.get("results") as? JsonArray ?: return
+            arr.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val id = obj["id"].asStringOrEmpty().toLongOrNull() ?: 0L
+                if (id == tmdbId || (id > 0L && !seenRelated.add(id))) return@forEach
+                val relTitle = obj["title"].asStringOrEmpty()
+                    .ifBlank { obj["name"].asStringOrEmpty() }
+                if (relTitle.isBlank()) return@forEach
+                val mediaTypeRaw = obj["media_type"].asStringOrEmpty().lowercase(Locale.US)
+                val relType = when (mediaTypeRaw) {
+                    "movie" -> VodType.MOVIE
+                    "tv" -> VodType.SERIES
+                    else -> vodType
+                }
+                val relYear = obj["release_date"].asStringOrEmpty()
+                    .ifBlank { obj["first_air_date"].asStringOrEmpty() }
+                    .take(4)
+                val relVote = obj["vote_average"].asDoubleOrNull() ?: 0.0
+                val relRating = if (relVote > 0.0) String.format(Locale.US, "%.1f", relVote) else ""
+                val relPoster = obj["poster_path"].asStringOrEmpty()
+                relatedHints.add(
+                    TmdbRelatedHint(
+                        tmdbId = id,
+                        title = relTitle,
+                        vodType = relType,
+                        releaseYear = relYear,
+                        rating = relRating,
+                        posterUrl = relPoster.takeIf { it.isNotBlank() }?.let { "$TMDB_IMG_POSTER$it" }
+                    )
+                )
+            }
+        }
+        collectRelated("recommendations")
+        collectRelated("similar")
 
         val networksOrStudios = ((root["networks"] as? JsonArray) ?: (root["production_companies"] as? JsonArray))
             ?.mapNotNull { (it as? JsonObject)?.get("name").asStringOrEmpty().takeIf { n -> n.isNotBlank() } }
@@ -321,6 +516,7 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
             creators = creators,
             writers = writers,
             cast = cast,
+            relatedTitles = relatedHints.take(24),
             networksOrStudios = networksOrStudios,
             status = status,
             numberOfSeasons = numSeasons,

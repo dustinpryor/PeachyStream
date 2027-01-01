@@ -30,7 +30,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
@@ -75,6 +78,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -84,6 +88,8 @@ import com.peachystream.iptv.data.local.SeriesEpisodeEntity
 import com.peachystream.iptv.data.local.VodItemEntity
 import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
+import com.peachystream.iptv.data.remote.LinkedActorFilmography
+import com.peachystream.iptv.data.remote.LinkedVodCredit
 import com.peachystream.iptv.data.remote.VodCastMember
 import com.peachystream.iptv.data.remote.VodRichMetadata
 import com.peachystream.iptv.player.VodResumeHelper
@@ -110,6 +116,10 @@ fun VodScreen(
     selectedVodMetadata: VodRichMetadata? = null,
     isLoadingVodMetadata: Boolean = false,
     vodMetadataError: String? = null,
+    relatedVodItems: List<VodItemEntity> = emptyList(),
+    selectedActorFilmography: LinkedActorFilmography? = null,
+    isLoadingActorFilmography: Boolean = false,
+    actorFilmographyError: String? = null,
     hasTmdbApiKey: Boolean = false,
     isRefreshing: Boolean = false,
     syncProgressText: String? = null,
@@ -117,6 +127,8 @@ fun VodScreen(
     onSelectSortOrder: (VodSortOrder) -> Unit = {},
     onLoadVodMetadata: (VodItemEntity) -> Unit = {},
     onClearVodMetadata: () -> Unit = {},
+    onLoadActorFilmography: (VodCastMember) -> Unit = {},
+    onClearActorFilmography: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onSearchChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
@@ -131,6 +143,7 @@ fun VodScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
+    var detailHistory by remember(fixedVodType) { mutableStateOf<List<VodItemEntity>>(emptyList()) }
     var longPressedVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
     var showSortDialog by remember(fixedVodType) { mutableStateOf(false) }
 
@@ -485,24 +498,50 @@ fun VodScreen(
             richMetadata = selectedVodMetadata,
             isLoadingMetadata = isLoadingVodMetadata,
             metadataError = vodMetadataError,
+            relatedVodItems = relatedVodItems,
+            selectedActorFilmography = selectedActorFilmography,
+            isLoadingActorFilmography = isLoadingActorFilmography,
+            actorFilmographyError = actorFilmographyError,
             hasTmdbApiKey = hasTmdbApiKey,
+            canNavigateBack = detailHistory.isNotEmpty(),
+            onNavigateBack = {
+                val prev = detailHistory.lastOrNull()
+                if (prev != null) {
+                    detailHistory = detailHistory.dropLast(1)
+                    onClearActorFilmography()
+                    selectedVod = prev
+                }
+            },
+            onSelectRelatedVod = { target ->
+                if (target.id != item.id) {
+                    detailHistory = detailHistory + item
+                    onClearActorFilmography()
+                    selectedVod = target
+                }
+            },
             onLoadEpisodes = { onLoadEpisodes(item) },
             onLoadMetadata = { onLoadVodMetadata(item) },
+            onLoadActorFilmography = onLoadActorFilmography,
+            onClearActorFilmography = onClearActorFilmography,
             onOpenSettings = {
+                detailHistory = emptyList()
                 selectedVod = null
                 onClearVodMetadata()
                 onOpenSettings()
             },
             onDismiss = {
+                detailHistory = emptyList()
                 selectedVod = null
                 onClearVodMetadata()
             },
             onPlayMovie = { fromStart ->
+                detailHistory = emptyList()
                 selectedVod = null
                 onClearVodMetadata()
                 onPlayMovie(item, fromStart)
             },
             onPlayEpisode = { ep, fromStart ->
+                detailHistory = emptyList()
                 selectedVod = null
                 onClearVodMetadata()
                 onPlayEpisode(item, ep, fromStart)
@@ -761,9 +800,18 @@ internal fun VodDetailDialog(
     richMetadata: VodRichMetadata?,
     isLoadingMetadata: Boolean,
     metadataError: String?,
+    relatedVodItems: List<VodItemEntity> = emptyList(),
+    selectedActorFilmography: LinkedActorFilmography? = null,
+    isLoadingActorFilmography: Boolean = false,
+    actorFilmographyError: String? = null,
     hasTmdbApiKey: Boolean,
+    canNavigateBack: Boolean = false,
+    onNavigateBack: () -> Unit = {},
+    onSelectRelatedVod: (VodItemEntity) -> Unit = {},
     onLoadEpisodes: () -> Unit,
     onLoadMetadata: () -> Unit,
+    onLoadActorFilmography: (VodCastMember) -> Unit = {},
+    onClearActorFilmography: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
     onPlayMovie: (startFromBeginning: Boolean) -> Unit,
@@ -773,6 +821,7 @@ internal fun VodDetailDialog(
     val isSeries = item.vodType == VodType.SERIES.name
     val haptics = LocalHapticFeedback.current
     var quickActionEpisode by remember(item.id) { mutableStateOf<SeriesEpisodeEntity?>(null) }
+    var activeActor by remember(item.id) { mutableStateOf<VodCastMember?>(null) }
 
     LaunchedEffect(item.id) {
         onLoadMetadata()
@@ -825,7 +874,9 @@ internal fun VodDetailDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (canNavigateBack) onNavigateBack() else onDismiss()
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -840,7 +891,7 @@ internal fun VodDetailDialog(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Hero Banner with Backdrop / Poster + Title + Favorite & Close buttons
+                // Hero Banner with Backdrop / Poster + Back, Title + Favorite & Close buttons
                 item(key = "hero_banner") {
                     Box(
                         modifier = Modifier
@@ -869,6 +920,28 @@ internal fun VodDetailDialog(
                                     )
                                 )
                         )
+
+                        // Top-left back button when navigating through Related Titles / Actor Filmography
+                        if (canNavigateBack) {
+                            Surface(
+                                shape = CircleShape,
+                                color = PeachyColors.ObsidianBg.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(10.dp)
+                            ) {
+                                IconButton(
+                                    onClick = onNavigateBack,
+                                    modifier = Modifier.tvFocusHighlight(CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back to previous title",
+                                        tint = PeachyColors.TextPrimary
+                                    )
+                                }
+                            }
+                        }
 
                         // Top-right favorite & close controls
                         Row(
@@ -1197,7 +1270,7 @@ internal fun VodDetailDialog(
                     }
                 }
 
-                // Cast / Actors Section
+                // Cast / Actors Section (clickable to view actor's Movies & Shows)
                 val cast = richMetadata?.cast.orEmpty()
                 if (cast.isNotEmpty()) {
                     item(key = "cast_section") {
@@ -1205,19 +1278,89 @@ internal fun VodDetailDialog(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "Cast & Actors",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = PeachyColors.TextPrimary,
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Cast & Actors",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PeachyColors.TextPrimary
+                                )
+                                Text(
+                                    text = "Tap actor for titles",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PeachyColors.PeachSoft
+                                )
+                            }
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(cast, key = { "${it.name}_${it.character}" }) { member ->
-                                    CastMemberCard(member = member)
+                                items(cast, key = { "${it.personId}_${it.name}_${it.character}" }) { member ->
+                                    CastMemberCard(
+                                        member = member,
+                                        onClick = {
+                                            activeActor = member
+                                            onLoadActorFilmography(member)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Related Titles Section (clickable cards linking directly to each related movie or show)
+                if (relatedVodItems.isNotEmpty()) {
+                    item(key = "related_titles_section") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = PeachyColors.PeachPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Related Titles",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PeachyColors.TextPrimary
+                                    )
+                                }
+                                Text(
+                                    text = "${relatedVodItems.size} in library",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PeachyColors.PeachSoft
+                                )
+                            }
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(relatedVodItems, key = { "rel_${it.id}" }) { related ->
+                                    RelatedVodCard(
+                                        item = related,
+                                        onClick = { onSelectRelatedVod(related) }
+                                    )
                                 }
                             }
                         }
@@ -1470,6 +1613,30 @@ internal fun VodDetailDialog(
             onDismiss = { quickActionEpisode = null }
         )
     }
+
+    activeActor?.let { actor ->
+        ActorFilmographyDialog(
+            actor = actor,
+            filmography = selectedActorFilmography,
+            isLoading = isLoadingActorFilmography,
+            errorMessage = actorFilmographyError,
+            hasTmdbApiKey = hasTmdbApiKey,
+            onSelectLibraryTitle = { matched ->
+                activeActor = null
+                onClearActorFilmography()
+                onSelectRelatedVod(matched)
+            },
+            onOpenSettings = {
+                activeActor = null
+                onClearActorFilmography()
+                onOpenSettings()
+            },
+            onDismiss = {
+                activeActor = null
+                onClearActorFilmography()
+            }
+        )
+    }
 }
 
 @Composable
@@ -1509,11 +1676,17 @@ private fun CreditLine(label: String, value: String) {
 }
 
 @Composable
-private fun CastMemberCard(member: VodCastMember) {
+private fun CastMemberCard(
+    member: VodCastMember,
+    onClick: () -> Unit
+) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = PeachyColors.SurfaceDark,
-        modifier = Modifier.width(120.dp)
+        modifier = Modifier
+            .width(120.dp)
+            .tvFocusHighlight(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
@@ -1548,6 +1721,7 @@ private fun CastMemberCard(member: VodCastMember) {
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = PeachyColors.TextPrimary,
+                textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1556,9 +1730,596 @@ private fun CastMemberCard(member: VodCastMember) {
                     text = member.character,
                     style = MaterialTheme.typography.labelSmall,
                     color = PeachyColors.TextSecondary,
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            Text(
+                text = "View titles →",
+                style = MaterialTheme.typography.labelSmall,
+                color = PeachyColors.PeachPrimary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun RelatedVodCard(
+    item: VodItemEntity,
+    onClick: () -> Unit
+) {
+    val isSeries = item.vodType == VodType.SERIES.name
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark),
+        modifier = Modifier
+            .width(122.dp)
+            .tvFocusHighlight(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.68f)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(PeachyColors.SurfaceHighlight, PeachyColors.SurfaceDark)
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!item.posterUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = item.posterUrl,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isSeries) Icons.Filled.Tv else Icons.Filled.Movie,
+                        contentDescription = null,
+                        tint = PeachyColors.PeachPrimary.copy(alpha = 0.7f),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Surface(
+                    color = PeachyColors.ObsidianBg.copy(alpha = 0.82f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = if (isSeries) "Show" else "Movie",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PeachyColors.PeachSoft,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+
+                if (item.rating.isNotBlank()) {
+                    Surface(
+                        color = PeachyColors.ObsidianBg.copy(alpha = 0.82f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "★ ${item.rating}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PeachyColors.AmberStar,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.padding(8.dp)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PeachyColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val sub = listOf(item.releaseYear, item.categoryName)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • ")
+                if (sub.isNotBlank()) {
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PeachyColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+private enum class ActorFilmographyTab(val label: String) {
+    ALL("All"),
+    MOVIES("Movies"),
+    SHOWS("Shows")
+}
+
+@Composable
+private fun ActorFilmographyDialog(
+    actor: VodCastMember,
+    filmography: LinkedActorFilmography?,
+    isLoading: Boolean,
+    errorMessage: String?,
+    hasTmdbApiKey: Boolean,
+    onSelectLibraryTitle: (VodItemEntity) -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedTab by remember(actor.name, actor.personId) { mutableStateOf(ActorFilmographyTab.ALL) }
+    var expandBio by remember(actor.name, actor.personId) { mutableStateOf(false) }
+
+    val displayName = filmography?.actorName?.ifBlank { actor.name } ?: actor.name
+    val displayPhoto = filmography?.profileUrl ?: actor.profileUrl
+    val movies = filmography?.movies.orEmpty()
+    val shows = filmography?.shows.orEmpty()
+    val inLibraryCount = remember(movies, shows) {
+        movies.count { it.matchedItem != null } + shows.count { it.matchedItem != null }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = PeachyColors.ObsidianBg,
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.88f)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(PeachyColors.SurfaceDark)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(PeachyColors.SurfaceElevated),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!displayPhoto.isNullOrBlank()) {
+                            AsyncImage(
+                                model = displayPhoto,
+                                contentDescription = displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Person,
+                                contentDescription = null,
+                                tint = PeachyColors.PeachPrimary,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = PeachyColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val subtitleParts = buildList {
+                            if (!filmography?.knownForDepartment.isNullOrBlank()) {
+                                add(filmography!!.knownForDepartment)
+                            }
+                            if (!isLoading) {
+                                add("${movies.size} Movies • ${shows.size} Shows")
+                                if (inLibraryCount > 0) add("$inLibraryCount in library")
+                            }
+                        }
+                        if (subtitleParts.isNotEmpty()) {
+                            Text(
+                                text = subtitleParts.joinToString(" • "),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PeachyColors.PeachSoft,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.tvFocusHighlight(CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Close actor filmography",
+                            tint = PeachyColors.TextPrimary
+                        )
+                    }
+                }
+
+                // Filter tabs: All / Movies / Shows
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(ActorFilmographyTab.entries) { tab ->
+                        val count = when (tab) {
+                            ActorFilmographyTab.ALL -> movies.size + shows.size
+                            ActorFilmographyTab.MOVIES -> movies.size
+                            ActorFilmographyTab.SHOWS -> shows.size
+                        }
+                        FilterChip(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            label = {
+                                Text(if (isLoading) tab.label else "${tab.label} ($count)")
+                            },
+                            leadingIcon = {
+                                when (tab) {
+                                    ActorFilmographyTab.MOVIES -> Icon(
+                                        Icons.Filled.Movie,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    ActorFilmographyTab.SHOWS -> Icon(
+                                        Icons.Filled.Tv,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    ActorFilmographyTab.ALL -> null
+                                }
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = PeachyColors.SurfaceDark,
+                                labelColor = PeachyColors.TextSecondary,
+                                selectedContainerColor = PeachyColors.PeachPrimary,
+                                selectedLabelColor = PeachyColors.OnPrimary,
+                                selectedLeadingIconColor = PeachyColors.OnPrimary
+                            ),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                        )
+                    }
+                }
+
+                // Body
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!filmography?.biography.isNullOrBlank()) {
+                        item(key = "actor_bio") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = PeachyColors.SurfaceDark,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandBio = !expandBio }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = filmography!!.biography,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PeachyColors.TextSecondary,
+                                        maxLines = if (expandBio) Int.MAX_VALUE else 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (filmography.biography.length > 180) {
+                                        Text(
+                                            text = if (expandBio) "Show less" else "Read more",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PeachyColors.PeachPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (isLoading) {
+                        item(key = "actor_loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 44.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CircularProgressIndicator(color = PeachyColors.PeachPrimary)
+                                    Text(
+                                        text = "Loading titles for $displayName...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = PeachyColors.TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        if (!errorMessage.isNullOrBlank()) {
+                            item(key = "actor_error") {
+                                Surface(
+                                    color = PeachyColors.LiveRed.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = errorMessage,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = PeachyColors.LiveRed,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        val showMoviesSection = selectedTab == ActorFilmographyTab.ALL || selectedTab == ActorFilmographyTab.MOVIES
+                        val showShowsSection = selectedTab == ActorFilmographyTab.ALL || selectedTab == ActorFilmographyTab.SHOWS
+
+                        if (showMoviesSection && movies.isNotEmpty()) {
+                            item(key = "header_actor_movies") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Movie,
+                                        contentDescription = null,
+                                        tint = PeachyColors.PeachPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Movies (${movies.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PeachyColors.TextPrimary
+                                    )
+                                }
+                            }
+                            items(movies, key = { "am_${it.title}_${it.releaseYear}_${it.matchedItem?.id}" }) { credit ->
+                                ActorCreditRow(
+                                    credit = credit,
+                                    onOpenInLibrary = credit.matchedItem?.let { matched ->
+                                        { onSelectLibraryTitle(matched) }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (showShowsSection && shows.isNotEmpty()) {
+                            item(key = "header_actor_shows") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(top = 8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Tv,
+                                        contentDescription = null,
+                                        tint = PeachyColors.PeachPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "TV Shows (${shows.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PeachyColors.TextPrimary
+                                    )
+                                }
+                            }
+                            items(shows, key = { "as_${it.title}_${it.releaseYear}_${it.matchedItem?.id}" }) { credit ->
+                                ActorCreditRow(
+                                    credit = credit,
+                                    onOpenInLibrary = credit.matchedItem?.let { matched ->
+                                        { onSelectLibraryTitle(matched) }
+                                    }
+                                )
+                            }
+                        }
+
+                        val isEmptyForCurrentTab = when (selectedTab) {
+                            ActorFilmographyTab.ALL -> movies.isEmpty() && shows.isEmpty()
+                            ActorFilmographyTab.MOVIES -> movies.isEmpty()
+                            ActorFilmographyTab.SHOWS -> shows.isEmpty()
+                        }
+                        if (isEmptyForCurrentTab) {
+                            item(key = "actor_empty") {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = PeachyColors.SurfaceDark,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (!hasTmdbApiKey) {
+                                                "No local titles matched $displayName yet"
+                                            } else {
+                                                "No ${selectedTab.label.lowercase()} found for $displayName"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = PeachyColors.TextPrimary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        if (!hasTmdbApiKey) {
+                                            Text(
+                                                text = "Add a free TMDB API key in Settings to browse every actor's full Movies & Shows filmography linked to your library.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = PeachyColors.TextSecondary,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Button(
+                                                onClick = onOpenSettings,
+                                                colors = ButtonDefaults.buttonColors(containerColor = PeachyColors.PeachPrimary),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Text("Open Settings", color = PeachyColors.OnPrimary, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActorCreditRow(
+    credit: LinkedVodCredit,
+    onOpenInLibrary: (() -> Unit)?
+) {
+    val inLibrary = onOpenInLibrary != null
+    val isSeries = credit.vodType == VodType.SERIES
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (inLibrary) PeachyColors.SurfaceElevated else PeachyColors.SurfaceDark,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onOpenInLibrary != null) {
+                    Modifier
+                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenInLibrary)
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(48.dp)
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(PeachyColors.SurfaceHighlight),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!credit.posterUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = credit.posterUrl,
+                        contentDescription = credit.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isSeries) Icons.Filled.Tv else Icons.Filled.Movie,
+                        contentDescription = null,
+                        tint = PeachyColors.PeachPrimary.copy(alpha = 0.7f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = credit.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = PeachyColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (credit.character.isNotBlank()) {
+                    Text(
+                        text = "as ${credit.character}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PeachyColors.PeachSoft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val metaParts = buildList {
+                    add(if (isSeries) "TV Show" else "Movie")
+                    if (credit.releaseYear.isNotBlank()) add(credit.releaseYear)
+                    if (credit.rating.isNotBlank()) add("★ ${credit.rating}")
+                }
+                Text(
+                    text = metaParts.joinToString(" • "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PeachyColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (inLibrary) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = PeachyColors.PeachPrimary
+                ) {
+                    Text(
+                        text = "Open",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PeachyColors.OnPrimary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = PeachyColors.SurfaceHighlight
+                ) {
+                    Text(
+                        text = "TMDB",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PeachyColors.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
     }

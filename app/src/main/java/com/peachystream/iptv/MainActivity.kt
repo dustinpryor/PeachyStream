@@ -182,6 +182,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val selectedVodMetadata by viewModel.selectedVodMetadata.collectAsState()
     val isLoadingVodMetadata by viewModel.isLoadingVodMetadata.collectAsState()
     val vodMetadataError by viewModel.vodMetadataError.collectAsState()
+    val relatedVodItems by viewModel.relatedVodItems.collectAsState()
+    val selectedActorFilmography by viewModel.selectedActorFilmography.collectAsState()
+    val isLoadingActorFilmography by viewModel.isLoadingActorFilmography.collectAsState()
+    val actorFilmographyError by viewModel.actorFilmographyError.collectAsState()
     val playerSettings by viewModel.playerSettings.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val isSyncingShows by viewModel.isSyncingShows.collectAsState()
@@ -428,9 +432,15 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 selectedVodMetadata = selectedVodMetadata,
                 isLoadingVodMetadata = isLoadingVodMetadata,
                 vodMetadataError = vodMetadataError,
+                relatedVodItems = relatedVodItems,
+                selectedActorFilmography = selectedActorFilmography,
+                isLoadingActorFilmography = isLoadingActorFilmography,
+                actorFilmographyError = actorFilmographyError,
                 hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
                 onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
+                onLoadActorFilmography = { viewModel.loadActorFilmography(it) },
+                onClearActorFilmography = { viewModel.clearActorFilmography() },
                 onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
                 onSearchChange = { viewModel.updateMoviesFilter(query = it) },
                 onCategorySelect = { viewModel.updateMoviesFilter(category = it) },
@@ -461,12 +471,18 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 selectedVodMetadata = selectedVodMetadata,
                 isLoadingVodMetadata = isLoadingVodMetadata,
                 vodMetadataError = vodMetadataError,
+                relatedVodItems = relatedVodItems,
+                selectedActorFilmography = selectedActorFilmography,
+                isLoadingActorFilmography = isLoadingActorFilmography,
+                actorFilmographyError = actorFilmographyError,
                 hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
                 isRefreshing = isSyncingShows || isSyncing,
                 syncProgressText = syncProgressText,
                 onRefresh = { force -> viewModel.syncShowsOnly(force) },
                 onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
+                onLoadActorFilmography = { viewModel.loadActorFilmography(it) },
+                onClearActorFilmography = { viewModel.clearActorFilmography() },
                 onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
                 onSearchChange = { viewModel.updateShowsFilter(query = it) },
                 onCategorySelect = { viewModel.updateShowsFilter(category = it) },
@@ -492,6 +508,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 selectedVodMetadata = selectedVodMetadata,
                 isLoadingVodMetadata = isLoadingVodMetadata,
                 vodMetadataError = vodMetadataError,
+                relatedVodItems = relatedVodItems,
+                selectedActorFilmography = selectedActorFilmography,
+                isLoadingActorFilmography = isLoadingActorFilmography,
+                actorFilmographyError = actorFilmographyError,
                 hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
                 onQueryChange = { viewModel.updateUniversalSearchQuery(it) },
                 onBack = { currentDestination = previousNonSearchDestination },
@@ -516,6 +536,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onLoadEpisodes = { viewModel.loadEpisodesForSeries(it) },
                 onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
+                onLoadActorFilmography = { viewModel.loadActorFilmography(it) },
+                onClearActorFilmography = { viewModel.clearActorFilmography() },
                 onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
                 onPlayMovie = playMovie,
                 onPlayEpisode = playEpisode,

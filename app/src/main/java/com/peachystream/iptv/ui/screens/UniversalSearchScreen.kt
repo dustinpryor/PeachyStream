@@ -77,6 +77,8 @@ import com.peachystream.iptv.data.local.SeriesEpisodeEntity
 import com.peachystream.iptv.data.local.SportsHubPreferences
 import com.peachystream.iptv.data.local.VodItemEntity
 import com.peachystream.iptv.data.local.VodType
+import com.peachystream.iptv.data.remote.LinkedActorFilmography
+import com.peachystream.iptv.data.remote.VodCastMember
 import com.peachystream.iptv.data.remote.VodRichMetadata
 import com.peachystream.iptv.data.search.LiveChannelSearchHit
 import com.peachystream.iptv.data.search.UniversalSearchFilter
@@ -103,6 +105,10 @@ fun UniversalSearchScreen(
     selectedVodMetadata: VodRichMetadata?,
     isLoadingVodMetadata: Boolean,
     vodMetadataError: String?,
+    relatedVodItems: List<VodItemEntity> = emptyList(),
+    selectedActorFilmography: LinkedActorFilmography? = null,
+    isLoadingActorFilmography: Boolean = false,
+    actorFilmographyError: String? = null,
     hasTmdbApiKey: Boolean,
     onQueryChange: (String) -> Unit,
     onBack: () -> Unit,
@@ -118,6 +124,8 @@ fun UniversalSearchScreen(
     onLoadEpisodes: (VodItemEntity) -> Unit,
     onLoadVodMetadata: (VodItemEntity) -> Unit,
     onClearVodMetadata: () -> Unit,
+    onLoadActorFilmography: (VodCastMember) -> Unit = {},
+    onClearActorFilmography: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onPlayMovie: (VodItemEntity, Boolean) -> Unit,
     onPlayEpisode: (VodItemEntity, SeriesEpisodeEntity, Boolean) -> Unit,
@@ -126,6 +134,7 @@ fun UniversalSearchScreen(
 ) {
     var selectedFilter by remember { mutableStateOf(UniversalSearchFilter.ALL) }
     var selectedVod by remember { mutableStateOf<VodItemEntity?>(null) }
+    var detailHistory by remember { mutableStateOf<List<VodItemEntity>>(emptyList()) }
     var pickingForGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
     var longPressedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
     var longPressedVod by remember { mutableStateOf<VodItemEntity?>(null) }
@@ -491,23 +500,49 @@ fun UniversalSearchScreen(
             richMetadata = selectedVodMetadata,
             isLoadingMetadata = isLoadingVodMetadata,
             metadataError = vodMetadataError,
+            relatedVodItems = relatedVodItems,
+            selectedActorFilmography = selectedActorFilmography,
+            isLoadingActorFilmography = isLoadingActorFilmography,
+            actorFilmographyError = actorFilmographyError,
             hasTmdbApiKey = hasTmdbApiKey,
+            canNavigateBack = detailHistory.isNotEmpty(),
+            onNavigateBack = {
+                val prev = detailHistory.lastOrNull()
+                if (prev != null) {
+                    detailHistory = detailHistory.dropLast(1)
+                    onClearActorFilmography()
+                    selectedVod = prev
+                }
+            },
+            onSelectRelatedVod = { target ->
+                if (target.id != item.id) {
+                    detailHistory = detailHistory + item
+                    onClearActorFilmography()
+                    selectedVod = target
+                }
+            },
             onLoadEpisodes = { onLoadEpisodes(item) },
             onLoadMetadata = { onLoadVodMetadata(item) },
+            onLoadActorFilmography = onLoadActorFilmography,
+            onClearActorFilmography = onClearActorFilmography,
             onOpenSettings = {
+                detailHistory = emptyList()
                 onClearVodMetadata()
                 selectedVod = null
                 onOpenSettings()
             },
             onDismiss = {
+                detailHistory = emptyList()
                 onClearVodMetadata()
                 selectedVod = null
             },
             onPlayMovie = { fromStart ->
+                detailHistory = emptyList()
                 selectedVod = null
                 onPlayMovie(item, fromStart)
             },
             onPlayEpisode = { ep, fromStart ->
+                detailHistory = emptyList()
                 selectedVod = null
                 onPlayEpisode(item, ep, fromStart)
             },

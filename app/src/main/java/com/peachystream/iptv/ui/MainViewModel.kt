@@ -24,6 +24,11 @@ import com.peachystream.iptv.data.local.SportsHubPreferences
 import com.peachystream.iptv.data.local.VodItemEntity
 import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
+import com.peachystream.iptv.data.remote.ActorFilmography
+import com.peachystream.iptv.data.remote.LinkedActorFilmography
+import com.peachystream.iptv.data.remote.TmdbApiClient
+import com.peachystream.iptv.data.remote.VodCastMember
+import com.peachystream.iptv.data.remote.VodDiscoveryMatcher
 import com.peachystream.iptv.data.remote.VodRichMetadata
 import com.peachystream.iptv.data.search.UniversalSearchEngine
 import com.peachystream.iptv.data.search.UniversalSearchResults
@@ -676,7 +681,20 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _vodMetadataError = MutableStateFlow<String?>(null)
     val vodMetadataError: StateFlow<String?> = _vodMetadataError.asStateFlow()
 
+    private val _relatedVodItems = MutableStateFlow<List<VodItemEntity>>(emptyList())
+    val relatedVodItems: StateFlow<List<VodItemEntity>> = _relatedVodItems.asStateFlow()
+
+    private val _selectedActorFilmography = MutableStateFlow<LinkedActorFilmography?>(null)
+    val selectedActorFilmography: StateFlow<LinkedActorFilmography?> = _selectedActorFilmography.asStateFlow()
+
+    private val _isLoadingActorFilmography = MutableStateFlow(false)
+    val isLoadingActorFilmography: StateFlow<Boolean> = _isLoadingActorFilmography.asStateFlow()
+
+    private val _actorFilmographyError = MutableStateFlow<String?>(null)
+    val actorFilmographyError: StateFlow<String?> = _actorFilmographyError.asStateFlow()
+
     private var vodMetadataJob: Job? = null
+    private var actorFilmographyJob: Job? = null
 
     private val _catchupChannel = MutableStateFlow<ChannelEntity?>(null)
     val catchupChannel: StateFlow<ChannelEntity?> = _catchupChannel.asStateFlow()
@@ -1344,6 +1362,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         vodMetadataJob?.cancel()
         _selectedVodMetadata.value = null
         _vodMetadataError.value = null
+        _relatedVodItems.value = emptyList()
         vodMetadataJob = viewModelScope.launch {
             _isLoadingVodMetadata.value = true
             try {
@@ -1374,9 +1393,87 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     null
                 }
 
-                _selectedVodMetadata.value = when {
+                val mergedMeta = when {
                     tmdbMeta != null -> tmdbMeta!!.mergeWithFallback(xtreamMeta)
                     else -> xtreamMeta
+                }
+                _selectedVodMetadata.value = mergedMeta
+
+                // Populate clickable Related Titles from user's IPTV library (TMDB hints first + smart local fallback)
+                val profile = activeProfile.value
+                if (profile != null) {
+                    val lockActive = profile.parentalLockEnabled && !_parentalUnlocked.value
+                    val blockedCats = if (lockActive) {
+                        profile.blockedCategoriesCsv
+                            .split(",")
+                            .map { it.trim().lowercase(Locale.US) }
+                            .filter { it.isNotBlank() }
+                            .toSet()
+                    } else {
+                        emptySet()
+                    }
+
+                    val matched = mutableListOf<VodItemEntity>()
+                    val matchedIds = HashSet<Long>().apply { add(item.id) }
+                    val matchedNorms = HashSet<String>().apply {
+                        VodDiscoveryMatcher.normalizeTitle(item.name).takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+
+                    val hints = mergedMeta?.relatedTitles.orEmpty().take(18)
+                    for (hint in hints) {
+                        if (matched.size >= 14) break
+                        val cleanHint = TmdbApiClient.cleanSearchTitle(hint.title).first.ifBlank { hint.title }.trim()
+                        if (cleanHint.length < 2) continue
+                        val pool = repo.findVodByTitleFragment(
+                            profileId = profile.id,
+                            query = cleanHint,
+                            hideAdult = lockActive,
+                            limit = 12
+                        ).filter { cand ->
+                            blockedCats.isEmpty() || cand.categoryName.lowercase(Locale.US) !in blockedCats
+                        }
+                        val best = VodDiscoveryMatcher.matchLibraryItem(
+                            targetTitle = hint.title,
+                            targetYear = hint.releaseYear,
+                            targetType = hint.vodType,
+                            candidates = pool,
+                            excludeId = item.id
+                        )
+                        if (best != null && matchedIds.add(best.id)) {
+                            val norm = VodDiscoveryMatcher.normalizeTitle(best.name)
+                            if (norm.isBlank() || matchedNorms.add(norm)) {
+                                matched.add(best)
+                            }
+                        }
+                    }
+
+                    if (matched.size < 12) {
+                        val localCandidates = repo.getRelatedVodCandidates(
+                            profileId = profile.id,
+                            vodType = vodType,
+                            categoryName = item.categoryName,
+                            excludeId = item.id,
+                            hideAdult = lockActive,
+                            limit = 240
+                        ).filter { cand ->
+                            blockedCats.isEmpty() || cand.categoryName.lowercase(Locale.US) !in blockedCats
+                        }
+                        val localRanked = VodDiscoveryMatcher.rankLocalRelated(
+                            source = item,
+                            sourceGenres = mergedMeta?.genres.orEmpty(),
+                            candidates = localCandidates,
+                            alreadyIncludedIds = matchedIds,
+                            limit = (14 - matched.size).coerceAtLeast(0)
+                        )
+                        for (cand in localRanked) {
+                            val norm = VodDiscoveryMatcher.normalizeTitle(cand.name)
+                            if (matchedIds.add(cand.id) && (norm.isBlank() || matchedNorms.add(norm))) {
+                                matched.add(cand)
+                            }
+                        }
+                    }
+
+                    _relatedVodItems.value = matched.take(14)
                 }
             } finally {
                 _isLoadingVodMetadata.value = false
@@ -1384,10 +1481,102 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun loadActorFilmography(actor: VodCastMember) {
+        actorFilmographyJob?.cancel()
+        _selectedActorFilmography.value = null
+        _actorFilmographyError.value = null
+        _isLoadingActorFilmography.value = true
+        actorFilmographyJob = viewModelScope.launch {
+            try {
+                val apiKey = playerSettings.value.tmdbApiKey.trim()
+                var tmdbFilmography: ActorFilmography? = null
+                if (apiKey.isNotBlank()) {
+                    val res = tmdbClient.fetchActorFilmography(
+                        personId = actor.personId,
+                        actorName = actor.name,
+                        profileUrlHint = actor.profileUrl,
+                        apiKey = apiKey
+                    )
+                    res.fold(
+                        onSuccess = { tmdbFilmography = it },
+                        onFailure = { err -> _actorFilmographyError.value = err.message }
+                    )
+                }
+
+                val profile = activeProfile.value
+                val libraryMatchesByTitle = HashMap<String, List<VodItemEntity>>()
+                var localFallbackItems: List<VodItemEntity> = emptyList()
+
+                if (profile != null) {
+                    val lockActive = profile.parentalLockEnabled && !_parentalUnlocked.value
+                    val blockedCats = if (lockActive) {
+                        profile.blockedCategoriesCsv
+                            .split(",")
+                            .map { it.trim().lowercase(Locale.US) }
+                            .filter { it.isNotBlank() }
+                            .toSet()
+                    } else {
+                        emptySet()
+                    }
+
+                    val creditsToMatch = buildList {
+                        tmdbFilmography?.movies?.take(22)?.let { addAll(it) }
+                        tmdbFilmography?.shows?.take(22)?.let { addAll(it) }
+                    }
+
+                    for (credit in creditsToMatch) {
+                        val norm = VodDiscoveryMatcher.normalizeTitle(credit.title)
+                        if (norm.length < 2 || libraryMatchesByTitle.containsKey(norm)) continue
+                        val cleanQuery = TmdbApiClient.cleanSearchTitle(credit.title).first.ifBlank { credit.title }.trim()
+                        if (cleanQuery.length < 2) continue
+                        val pool = repo.findVodByTitleFragment(
+                            profileId = profile.id,
+                            query = cleanQuery,
+                            hideAdult = lockActive,
+                            limit = 8
+                        ).filter { cand ->
+                            blockedCats.isEmpty() || cand.categoryName.lowercase(Locale.US) !in blockedCats
+                        }
+                        if (pool.isNotEmpty()) {
+                            libraryMatchesByTitle[norm] = pool
+                        }
+                    }
+
+                    localFallbackItems = repo.searchVodByActorKeyword(
+                        profileId = profile.id,
+                        actorName = actor.name,
+                        hideAdult = lockActive,
+                        limit = 40
+                    ).filter { cand ->
+                        blockedCats.isEmpty() || cand.categoryName.lowercase(Locale.US) !in blockedCats
+                    }
+                }
+
+                _selectedActorFilmography.value = VodDiscoveryMatcher.buildLinkedFilmography(
+                    actor = actor,
+                    tmdbFilmography = tmdbFilmography,
+                    libraryMatchesByTitle = libraryMatchesByTitle,
+                    localFallbackItems = localFallbackItems
+                )
+            } finally {
+                _isLoadingActorFilmography.value = false
+            }
+        }
+    }
+
+    fun clearActorFilmography() {
+        actorFilmographyJob?.cancel()
+        _selectedActorFilmography.value = null
+        _actorFilmographyError.value = null
+        _isLoadingActorFilmography.value = false
+    }
+
     fun clearVodMetadata() {
         vodMetadataJob?.cancel()
+        clearActorFilmography()
         _selectedVodMetadata.value = null
         _vodMetadataError.value = null
+        _relatedVodItems.value = emptyList()
         _isLoadingVodMetadata.value = false
     }
 

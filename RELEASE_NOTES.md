@@ -1,19 +1,18 @@
-## What's New in PeachyStream v1.0.14
+## What's New in PeachyStream v1.0.15
 
-### Live TV Multi-Track English Audio Discovery & SAP Fix
-- **Full MPEG-TS & HLS Audio Track Discovery**: Disabled chunkless HLS preparation and enabled full MPEG-TS HDMV/AC-3/DTS audio PID discovery so embedded **English AC-3 / E-AC-3** tracks on Live TV channels are always discovered and exposed in the Audio Tracks menu (even when an IPTV server's HLS manifest omits them).
-- **Dynamic English Selection Over Spanish / SAP**: Live streams now automatically re-evaluate audio tracks as broadcast PMT updates arrive, switching away from Spanish / SAP secondary audio tracks to the primary English audio track automatically.
+### Related Titles on VOD Info Pages
+- **Clickable Related Titles Shelf**: Movie and TV Show info pages now display a **Related Titles** row linking directly to related movies and shows in your library (combining TMDB recommendations & similar titles with smart local genre/category matching so it works with or without a TMDB API key).
+- **Seamless In-Page Navigation**: Tap any related title to jump straight to its details page, with a built-in **Back** button in the hero header to return to previous titles.
 
-### Default VOD Resume + Start Over Everywhere
-- **Resume by Default**: Tapping any movie or show episode resumes where you left off automatically (and finished titles at ≥95% watched automatically start fresh).
-- **Start Over Anytime**: Added **Start Over** options across Movie details, a new **Resume / Start Over** header CTA on TV Shows, per-episode **Restart** buttons & progress bars, press-and-hold episode quick actions, a **Replay (Start Over)** button in the player top bar, and a 6.5-second **"Resumed at MM:SS • Start Over"** floating pill right after playback resumes.
+### Clickable Actors & Filmography (Sorted by Movies & Shows)
+- **Explore Any Actor's Titles**: Tap any cast member under **Cast & Actors** to open their full filmography modal with bio, character roles, and filter tabs for **All**, **Movies**, and **Shows**.
+- **Direct Library Links**: Titles available in your IPTV library are highlighted at the top with an **Open** badge—tap any matched movie or show to open its info page immediately.
 
-### Auto-Play Next Episode & Skip End Credits Auto-Next
-- **Seamless Binge Watching**: When a show episode finishes—or when you tap **Skip Credits / Next Episode** via SkipDB—PeachyStream automatically starts the next episode (including cross-season transitions like S01 finale → S02E01).
-- **Settings Toggle & Backup Support**: Toggle **Auto-Play Next Episode** anytime in **Profiles & Settings → Player Preferences** (also included in Full App Backups).
+### 14 Fun App Themes (Including All Website Palettes)
+- **8 Brand-New Themes**: Expanded from 6 to **14 themes** in **Profiles & Settings → App Theme Colors**, including the website's **Sunset Coral** and **Warm Slate** palettes plus **True AMOLED**, **Crimson Cinema**, **Neon Arcade**, **Mango Tropic**, **Sakura Light**, and **Matcha Cream** (light & dark options).
 
 ---
 
 ### Install / Update
 - **In-App Updater**: Open **Profiles & Settings → App Updates** (or tap the update prompt on launch) to download and install directly over v1.0.11+ with the permanent release signature.
-- **Android TV / Fire TV**: Install via permanent Downloader code **`4119288`** (always downloads the latest build automatically), or grab `PeachyStream-latest.apk` / `PeachyStream-v1.0.14.apk` from Assets below.
+- **Android TV / Fire TV**: Install via permanent Downloader code **`4119288`** (always downloads the latest build automatically), or grab `PeachyStream-latest.apk` / `PeachyStream-v1.0.15.apk` from Assets below.

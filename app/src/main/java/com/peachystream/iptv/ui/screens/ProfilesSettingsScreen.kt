@@ -482,7 +482,7 @@ fun ProfilesSettingsScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "App Theme Colors",
+                    text = "App Theme Colors (${AppThemePreset.entries.size})",
                     style = MaterialTheme.typography.titleMedium,
                     color = PeachyColors.TextPrimary
                 )
@@ -498,7 +498,7 @@ fun ProfilesSettingsScreen(
                 ) {
                     val activePreset = AppThemePreset.fromId(playerSettings.themeId)
                     Text(
-                        text = "Active: ${activePreset.displayName} — tap any palette to switch instantly",
+                        text = "Active: ${activePreset.displayName} — swipe to browse ${AppThemePreset.entries.size} dark & light themes",
                         style = MaterialTheme.typography.bodyMedium,
                         color = PeachyColors.TextSecondary
                     )
