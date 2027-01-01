@@ -790,10 +790,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
             scope = scope,
             allCategories = allCats,
             hiddenCategories = hiddenCats,
-            onToggleHidden = { catName, hidden -> viewModel.setCategoryHidden(scope, catName, hidden) },
-            onHideCategories = { cats -> viewModel.hideCategories(scope, cats) },
-            onShowCategories = { cats -> viewModel.unhideCategories(scope, cats) },
-            onShowAll = { viewModel.unhideAllCategories(scope) },
+            onApplyChanges = { toHide, toShow -> viewModel.applyCategoryVisibilityChanges(scope, toHide, toShow) },
             onDismiss = { manageCategoriesScope = null }
         )
     }

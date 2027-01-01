@@ -841,7 +841,10 @@ class IptvRepository(
                 categoryName = name
             )
         }
-        entities.chunked(500).forEach { hiddenCategoryDao.insertAll(it) }
+        // Single transaction => Room invalidates dependent queries exactly once.
+        db.withTransaction {
+            entities.chunked(500).forEach { hiddenCategoryDao.insertAll(it) }
+        }
     }
 
     suspend fun unhideCategories(
@@ -849,8 +852,35 @@ class IptvRepository(
         scope: CategoryScope,
         categories: List<String>
     ) = withContext(Dispatchers.IO) {
-        for (name in categories) {
-            hiddenCategoryDao.delete(profileId, scope.name, name)
+        // Single transaction => one invalidation instead of one per deleted row.
+        db.withTransaction {
+            for (name in categories) {
+                hiddenCategoryDao.delete(profileId, scope.name, name)
+            }
+        }
+    }
+
+    /**
+     * Applies a batch of hide/show changes (e.g. from the Manage Categories dialog) in ONE
+     * transaction so every channel/VOD/category query that joins `hidden_categories` is
+     * invalidated and re-run only once, instead of once per toggle.
+     */
+    suspend fun applyHiddenCategoryChanges(
+        profileId: Long,
+        scope: CategoryScope,
+        toHide: Collection<String>,
+        toShow: Collection<String>
+    ) = withContext(Dispatchers.IO) {
+        if (toHide.isEmpty() && toShow.isEmpty()) return@withContext
+        db.withTransaction {
+            for (name in toShow) {
+                hiddenCategoryDao.delete(profileId, scope.name, name)
+            }
+            if (toHide.isNotEmpty()) {
+                toHide.map { name ->
+                    HiddenCategoryEntity(profileId = profileId, scope = scope.name, categoryName = name)
+                }.chunked(500).forEach { hiddenCategoryDao.insertAll(it) }
+            }
         }
     }
 

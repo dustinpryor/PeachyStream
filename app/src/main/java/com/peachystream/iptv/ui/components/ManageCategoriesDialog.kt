@@ -32,9 +32,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,35 +49,68 @@ import com.peachystream.iptv.data.local.CategoryScope
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
 
+/**
+ * Manage (hide / show) categories for a scope.
+ *
+ * Performance: every toggle only mutates a local in-memory draft, so switches flip instantly
+ * even on low-powered Android TV boxes. Nothing touches the database while the dialog is open;
+ * all changes are committed once, in a single batched transaction, when the dialog closes
+ * (Done, Back, outside tap, or the dialog leaving composition). This avoids re-running every
+ * heavy channel / VOD / category query that depends on hidden categories after each toggle.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ManageCategoriesDialog(
     scope: CategoryScope,
     allCategories: List<String>,
     hiddenCategories: Set<String>,
-    onToggleHidden: (categoryName: String, hidden: Boolean) -> Unit,
-    onHideCategories: (List<String>) -> Unit,
-    onShowCategories: (List<String>) -> Unit,
-    onShowAll: () -> Unit,
+    onApplyChanges: (toHide: Set<String>, toShow: Set<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
 
-    val filteredCategories = remember(allCategories, searchQuery) {
-        if (searchQuery.isBlank()) {
-            allCategories
-        } else {
-            allCategories.filter { it.contains(searchQuery.trim(), ignoreCase = true) }
-        }
+    // Snapshot of what was hidden when the dialog opened, used to compute the final diff.
+    val originalHidden = remember(scope) { hiddenCategories.toSet() }
+    // Local draft: category name -> hidden. Only hidden entries are stored.
+    val draftHidden = remember(scope) {
+        mutableStateMapOf<String, Boolean>().apply { originalHidden.forEach { put(it, true) } }
     }
 
-    val hiddenCount = remember(allCategories, hiddenCategories) {
-        allCategories.count { it in hiddenCategories }
+    val latestOnApply by rememberUpdatedState(onApplyChanges)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val committed = remember(scope) { booleanArrayOf(false) }
+
+    fun commitChanges() {
+        if (committed[0]) return
+        committed[0] = true
+        val nowHidden = draftHidden.filterValues { it }.keys.toSet()
+        val toHide = nowHidden - originalHidden
+        val toShow = originalHidden - nowHidden
+        if (toHide.isNotEmpty() || toShow.isNotEmpty()) latestOnApply(toHide, toShow)
+    }
+
+    fun closeDialog() {
+        commitChanges()
+        latestOnDismiss()
+    }
+
+    // Safety net: still persist changes if the dialog leaves composition some other way.
+    DisposableEffect(scope) {
+        onDispose { commitChanges() }
+    }
+
+    val filteredCategories = remember(allCategories, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) allCategories else allCategories.filter { it.contains(q, ignoreCase = true) }
+    }
+
+    val hiddenCount by remember(allCategories) {
+        derivedStateOf { allCategories.count { draftHidden[it] == true } }
     }
     val visibleCount = (allCategories.size - hiddenCount).coerceAtLeast(0)
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { closeDialog() },
         containerColor = PeachyColors.SurfaceDark,
         title = {
             Column {
@@ -118,8 +155,8 @@ fun ManageCategoriesDialog(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                if (searchQuery.isBlank()) onShowAll()
-                                else onShowCategories(filteredCategories)
+                                if (searchQuery.isBlank()) draftHidden.clear()
+                                else filteredCategories.forEach { draftHidden.remove(it) }
                             },
                             shape = RoundedCornerShape(10.dp)
                         ) {
@@ -136,7 +173,7 @@ fun ManageCategoriesDialog(
                         }
 
                         OutlinedButton(
-                            onClick = { onHideCategories(filteredCategories) },
+                            onClick = { filteredCategories.forEach { draftHidden[it] = true } },
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Icon(
@@ -171,53 +208,72 @@ fun ManageCategoriesDialog(
                             .height(310.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(filteredCategories, key = { it }) { category ->
-                            val isVisible = category !in hiddenCategories
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isVisible) PeachyColors.SurfaceElevated else PeachyColors.ObsidianBg.copy(alpha = 0.65f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                    .clickable { onToggleHidden(category, isVisible) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = if (isVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                                        contentDescription = null,
-                                        tint = if (isVisible) PeachyColors.PeachPrimary else PeachyColors.TextSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = category,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isVisible) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isVisible) PeachyColors.TextPrimary else PeachyColors.TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Switch(
-                                        checked = isVisible,
-                                        onCheckedChange = { nowVisible -> onToggleHidden(category, !nowVisible) },
-                                        colors = SwitchDefaults.colors(checkedTrackColor = PeachyColors.PeachPrimary)
-                                    )
+                        items(filteredCategories, key = { it }, contentType = { "category" }) { category ->
+                            val isVisible = draftHidden[category] != true
+                            CategoryVisibilityRow(
+                                category = category,
+                                isVisible = isVisible,
+                                onToggle = {
+                                    if (isVisible) draftHidden[category] = true
+                                    else draftHidden.remove(category)
                                 }
-                            }
+                            )
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = { closeDialog() }) {
                 Text("Done", color = PeachyColors.PeachPrimary, fontWeight = FontWeight.Bold)
             }
         }
     )
+}
+
+@Composable
+private fun CategoryVisibilityRow(
+    category: String,
+    isVisible: Boolean,
+    onToggle: () -> Unit
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        shape = shape,
+        color = if (isVisible) PeachyColors.SurfaceElevated else PeachyColors.ObsidianBg.copy(alpha = 0.65f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusHighlight(shape)
+            .clickable(onClick = onToggle)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (isVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                contentDescription = null,
+                tint = if (isVisible) PeachyColors.PeachPrimary else PeachyColors.TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = category,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isVisible) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isVisible) PeachyColors.TextPrimary else PeachyColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            // Display-only switch: the whole row handles the click, so each row is a single
+            // D-pad focus stop on TV (no separate focus hop onto the switch).
+            Switch(
+                checked = isVisible,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(checkedTrackColor = PeachyColors.PeachPrimary)
+            )
+        }
+    }
 }

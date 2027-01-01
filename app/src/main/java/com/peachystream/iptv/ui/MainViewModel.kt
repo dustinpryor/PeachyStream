@@ -1395,6 +1395,23 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /**
+     * Commits every hide/show toggle made in the Manage Categories dialog in one batched
+     * transaction (the dialog updates instantly from local state, so no per-toggle DB work).
+     */
+    fun applyCategoryVisibilityChanges(scope: CategoryScope, toHide: Set<String>, toShow: Set<String>) {
+        val id = activeProfile.value?.id ?: return
+        if (toHide.isEmpty() && toShow.isEmpty()) return
+        viewModelScope.launch {
+            repo.applyHiddenCategoryChanges(id, scope, toHide, toShow)
+            if (toHide.isNotEmpty()) resetSelectedCategoryIfMatches(scope, toHide)
+            _statusBanner.value = buildList {
+                if (toHide.isNotEmpty()) add("Hidden ${toHide.size}")
+                if (toShow.isNotEmpty()) add("restored ${toShow.size}")
+            }.joinToString(", ").replaceFirstChar { it.uppercase() } + " ${scope.label} categories"
+        }
+    }
+
     private fun resetSelectedCategoryIfMatches(scope: CategoryScope, hiddenNames: Set<String>) {
         when (scope) {
             CategoryScope.LIVE -> if (_liveFilter.value.category in hiddenNames) {
