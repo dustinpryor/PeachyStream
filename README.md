@@ -1,5 +1,7 @@
 # PeachyStream IPTV
 
+**Website:** https://dustinpryor.github.io/PeachyStream/ • **Latest APK:** [GitHub Releases](https://github.com/dustinpryor/PeachyStream/releases/latest)
+
 A native Android IPTV client built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room**, **WorkManager**, and **Media3 (ExoPlayer)** for **Android phones, tablets, and Android TV / Google TV**.
 
 ## Features
