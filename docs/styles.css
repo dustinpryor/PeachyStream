@@ -418,7 +418,7 @@ img {
 
 .preview-body {
   padding: 16px;
-  min-height: 368px;
+  min-height: 300px;
 }
 
 .preview-panel {
@@ -1701,7 +1701,7 @@ img {
 /* Responsive Breakpoints */
 @media (max-width: 980px) {
   .hero {
-    padding: 44px 0 60px;
+    padding: 40px 0 56px;
   }
 
   .hero-grid,
@@ -1718,14 +1718,232 @@ img {
 }
 
 @media (max-width: 640px) {
+  .container {
+    width: min(1180px, 100% - 28px);
+  }
+
+  .nav-bar {
+    min-height: 60px;
+    gap: 12px;
+  }
+
   .nav-links,
   .preview-hint {
     display: none;
   }
 
+  .hero {
+    padding: 26px 0 44px;
+  }
+
+  .hero-brand-row {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .peach-logo--hero {
+    width: 44px;
+    height: 44px;
+  }
+
+  .hero-eyebrow {
+    font-size: 0.7rem;
+  }
+
+  .hero h1 {
+    font-size: clamp(1.85rem, 7.6vw, 2.35rem);
+    margin-bottom: 12px;
+  }
+
+  .hero-lead {
+    font-size: 0.95rem;
+    line-height: 1.56;
+    margin-bottom: 20px;
+  }
+
+  .hero-cta-row {
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .hero-cta-row .btn {
+    flex: 1 1 auto;
+    padding: 10px 14px;
+    font-size: 0.86rem;
+  }
+
+  .hero-meta {
+    gap: 6px 12px;
+    font-size: 0.72rem;
+  }
+
+  /* Compact interactive preview shell for phones */
+  .preview-stage {
+    gap: 10px;
+  }
+
+  .preview-shell {
+    border-radius: 16px;
+  }
+
+  .preview-topbar {
+    padding: 9px 10px;
+  }
+
+  .preview-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 4px;
+    width: 100%;
+  }
+
+  .preview-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .preview-tab {
+    flex: 0 0 auto;
+    font-size: 0.73rem;
+    padding: 6px 9px;
+    border-radius: 8px;
+  }
+
+  .preview-body {
+    padding: 11px;
+    min-height: 0;
+  }
+
+  /* Compact Cinema Player demo on phones */
+  .player-demo-wrap {
+    aspect-ratio: 16 / 10.5;
+    border-radius: 11px;
+  }
+
+  .player-hud-top {
+    padding: 8px 9px;
+    gap: 6px;
+  }
+
+  .player-title-col strong {
+    font-size: 0.76rem;
+  }
+
+  .player-title-col small {
+    display: none;
+  }
+
+  .player-hud-actions {
+    gap: 4px;
+  }
+
+  .player-ctrl-btn {
+    font-size: 0.63rem;
+    padding: 4px 7px;
+    border-radius: 6px;
+  }
+
+  .player-toast {
+    top: 38px;
+    font-size: 0.65rem;
+    padding: 3px 9px;
+  }
+
+  .player-audio-popover {
+    top: 36px;
+    right: 8px;
+    width: min(210px, calc(100% - 16px));
+    padding: 7px;
+    gap: 4px;
+  }
+
+  .audio-pop-title {
+    font-size: 0.6rem;
+  }
+
+  .audio-track-btn {
+    font-size: 0.65rem;
+    padding: 5px 7px;
+  }
+
+  .player-pills-row {
+    left: 8px;
+    right: 8px;
+    bottom: 32px;
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+
+  .player-pill {
+    font-size: 0.63rem;
+    padding: 4px 8px;
+    border-radius: 8px;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .player-hud-bottom {
+    padding: 6px 9px 7px;
+  }
+
+  .player-seekbar {
+    height: 4px;
+    margin-bottom: 4px;
+  }
+
+  .player-time-row {
+    font-size: 0.63rem;
+  }
+
+  .player-pip-desktop {
+    padding: 12px;
+    gap: 4px;
+    font-size: 0.73rem;
+  }
+
+  .player-pip-desktop strong {
+    font-size: 0.86rem;
+  }
+
+  .player-demo-wrap.is-pip-mode .player-stage {
+    inset: auto 8px 8px auto;
+    width: 56%;
+    border-radius: 9px;
+  }
+
+  .pip-mini-badge,
+  .pip-mini-btn {
+    font-size: 0.6rem;
+    padding: 3px 6px;
+  }
+
+  .player-demo-caption {
+    margin-top: 8px;
+    font-size: 0.69rem;
+    gap: 4px;
+  }
+
+  .player-demo-caption > span:last-child {
+    display: none;
+  }
+
+  /* Compact EPG Grid on phones */
+  .epg-toolbar {
+    margin-bottom: 8px;
+    font-size: 0.7rem;
+    gap: 6px;
+  }
+
+  .mini-sort-btn {
+    font-size: 0.66rem;
+    padding: 4px 8px;
+  }
+
   .epg-ruler,
   .epg-row {
-    grid-template-columns: 76px 1fr 1fr;
+    grid-template-columns: 68px minmax(0, 1fr) minmax(0, 1fr);
+    gap: 5px;
   }
 
   .epg-ruler > :last-child,
@@ -1733,19 +1951,190 @@ img {
     display: none;
   }
 
+  .epg-ch,
+  .epg-cell {
+    padding: 6px 7px;
+    border-radius: 8px;
+  }
+
+  .epg-ch strong,
+  .epg-cell strong {
+    font-size: 0.71rem;
+  }
+
+  .epg-ch span,
+  .epg-cell small {
+    font-size: 0.62rem;
+  }
+
+  /* Compact Sports Hub on phones */
+  .sports-days {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+    margin-bottom: 9px;
+  }
+
+  .sports-days::-webkit-scrollbar {
+    display: none;
+  }
+
+  .day-pill {
+    flex: 0 0 auto;
+    font-size: 0.66rem;
+    padding: 4px 8px;
+  }
+
+  .sport-card {
+    padding: 10px 11px;
+  }
+
+  .sport-head {
+    font-size: 0.68rem;
+  }
+
+  .sport-match {
+    font-size: 0.85rem;
+    margin-bottom: 6px;
+  }
+
+  .channel-chip {
+    font-size: 0.67rem;
+    padding: 4px 8px;
+  }
+
+  /* Compact Movies & Shows on phones */
+  .vod-header-row {
+    margin-bottom: 8px;
+  }
+
+  .vod-shelf-label {
+    font-size: 0.66rem;
+  }
+
   .vod-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
   }
 
   .vod-grid > :last-child {
     display: none;
   }
 
-  .player-demo-wrap {
-    aspect-ratio: 16 / 11;
+  .vod-poster-box {
+    aspect-ratio: 16 / 10;
   }
 
+  .vod-tile-meta {
+    padding: 7px 8px 8px;
+  }
+
+  .vod-tile-meta strong {
+    font-size: 0.75rem;
+  }
+
+  .vod-tile-meta small {
+    font-size: 0.65rem;
+  }
+
+  .vod-mini-btn {
+    font-size: 0.62rem;
+    padding: 3px 5px;
+  }
+
+  .vod-footnote {
+    font-size: 0.68rem;
+  }
+
+  /* Compact Search panel on phones */
+  .search-input-wrap {
+    padding: 7px 10px;
+    margin-bottom: 8px;
+  }
+
+  .search-input {
+    font-size: 0.8rem;
+  }
+
+  .search-suggestions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-bottom: 8px;
+  }
+
+  .search-suggestions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .search-chip {
+    flex: 0 0 auto;
+    font-size: 0.68rem;
+    padding: 3px 9px;
+  }
+
+  .search-result-row {
+    padding: 7px 10px;
+  }
+
+  .search-result-row strong {
+    font-size: 0.76rem;
+  }
+
+  .search-result-row small {
+    font-size: 0.66rem;
+  }
+
+  /* Single-row scrollable theme swatches on phones */
+  .theme-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .theme-bar-label {
+    font-size: 0.73rem;
+  }
+
+  .theme-swatches {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    max-width: 100%;
+    width: 100%;
+    padding-bottom: 2px;
+  }
+
+  .theme-swatches::-webkit-scrollbar {
+    display: none;
+  }
+
+  .swatch-btn {
+    flex: 0 0 auto;
+    font-size: 0.71rem;
+    padding: 5px 9px;
+  }
+
+  .section {
+    padding: 52px 0;
+  }
+
+  .section-header {
+    margin-bottom: 28px;
+  }
+
+  .spotlight-card,
+  .feature-item,
+  .step-card,
+  .tv-note,
   .release-box {
-    padding: 24px;
+    padding: 20px;
+  }
+
+  .downloader-code-value {
+    font-size: 1.15rem;
   }
 }
