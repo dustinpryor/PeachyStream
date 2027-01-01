@@ -61,8 +61,10 @@ jobs:
             TAG="v${VER}"
           fi
           APK_NAME="PeachyStream-v${VER}.apk"
+          LATEST_APK="PeachyStream-latest.apk"
           cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
-          ls -lh "${APK_NAME}"
+          cp app/build/outputs/apk/release/app-release.apk "${LATEST_APK}"
+          ls -lh "${APK_NAME}" "${LATEST_APK}"
           APKSIGNER=$(ls -1 "${ANDROID_HOME}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           if [[ -n "${APKSIGNER}" ]]; then
             CERT_INFO=$("${APKSIGNER}" verify --print-certs "${APK_NAME}")
@@ -76,6 +78,7 @@ jobs:
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "code=${CODE}" >> "$GITHUB_OUTPUT"
           echo "apk=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "latest_apk=${LATEST_APK}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         env:
@@ -85,9 +88,10 @@ jobs:
           VER="${{ steps.version.outputs.version }}"
           CODE="${{ steps.version.outputs.code }}"
           APK="${{ steps.version.outputs.apk }}"
+          LATEST_APK="${{ steps.version.outputs.latest_apk }}"
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${APK}" --clobber
+            gh release upload "${TAG}" "${APK}" "${LATEST_APK}" --clobber
             if [[ -s RELEASE_NOTES.md ]]; then
               gh release edit "${TAG}" \
                 --title "PeachyStream v${VER} (Build ${CODE})" \
@@ -95,11 +99,11 @@ jobs:
             fi
           else
             if [[ -s RELEASE_NOTES.md ]]; then
-              gh release create "${TAG}" "${APK}" \
+              gh release create "${TAG}" "${APK}" "${LATEST_APK}" \
                 --title "PeachyStream v${VER} (Build ${CODE})" \
                 --notes-file RELEASE_NOTES.md
             else
-              gh release create "${TAG}" "${APK}" \
+              gh release create "${TAG}" "${APK}" "${LATEST_APK}" \
                 --title "PeachyStream v${VER} (Build ${CODE})" \
                 --generate-notes
             fi
