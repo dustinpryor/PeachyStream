@@ -10,6 +10,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +22,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -60,6 +67,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -228,6 +236,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val isSyncing by viewModel.isSyncing.collectAsState()
     val isSyncingShows by viewModel.isSyncingShows.collectAsState()
     val syncProgressText by viewModel.syncProgressText.collectAsState()
+    val isBackgroundSyncing by viewModel.isBackgroundSyncing.collectAsState()
+    val backgroundSyncText by viewModel.backgroundSyncText.collectAsState()
     val parentalUnlocked by viewModel.parentalUnlocked.collectAsState()
     val statusBanner by viewModel.statusBanner.collectAsState()
     val appUpdateState by viewModel.appUpdateState.collectAsState()
@@ -500,6 +510,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 isLoadingActorFilmography = isLoadingActorFilmography,
                 actorFilmographyError = actorFilmographyError,
                 hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
+                isRefreshing = isSyncing || isBackgroundSyncing,
+                syncProgressText = backgroundSyncText ?: syncProgressText,
                 onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
                 onLoadActorFilmography = { viewModel.loadActorFilmography(it) },
@@ -543,8 +555,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 isLoadingActorFilmography = isLoadingActorFilmography,
                 actorFilmographyError = actorFilmographyError,
                 hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
-                isRefreshing = isSyncingShows || isSyncing,
-                syncProgressText = syncProgressText,
+                isRefreshing = isSyncingShows || isSyncing || isBackgroundSyncing,
+                syncProgressText = backgroundSyncText ?: syncProgressText,
                 onRefresh = { force -> viewModel.syncShowsOnly(force) },
                 onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
@@ -620,8 +632,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 profiles = profiles,
                 activeProfile = activeProfile,
                 playerSettings = playerSettings,
-                isSyncing = isSyncing,
-                syncProgressText = syncProgressText,
+                isSyncing = isSyncing || isBackgroundSyncing,
+                syncProgressText = backgroundSyncText ?: syncProgressText,
                 parentalUnlocked = parentalUnlocked,
                 hiddenLiveCount = hiddenChannelCategories.size,
                 hiddenMovieCount = hiddenMovieCategories.size,
@@ -707,6 +719,45 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
             }
         }
     ) { innerPadding ->
+        val mainContentWithSyncBar: @Composable (Modifier) -> Unit = { mod ->
+            Column(modifier = mod) {
+                AnimatedVisibility(
+                    visible = isBackgroundSyncing,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Surface(
+                        color = PeachyColors.SurfaceElevated,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 7.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = PeachyColors.PeachPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = backgroundSyncText ?: "Syncing remaining library in background...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PeachyColors.PeachSoft,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                contentBody(Modifier.weight(1f))
+            }
+        }
+
         if (useRail) {
             Row(
                 modifier = Modifier
@@ -718,10 +769,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                     currentDestination = currentDestination,
                     onSelect = { navigateTo(it) }
                 )
-                contentBody(Modifier.weight(1f))
+                mainContentWithSyncBar(Modifier.weight(1f))
             }
         } else {
-            contentBody(
+            mainContentWithSyncBar(
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding)

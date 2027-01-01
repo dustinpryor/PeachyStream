@@ -143,6 +143,105 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
             onBatch = onVodBatch
         )
 
+        return@withContext XtreamStreamSyncStats(
+            accountInfo = accountInfo,
+            channelCount = channelCount,
+            movieCount = movieCount,
+            seriesCount = seriesCount,
+            xmltvUrl = buildXmltvUrl(base, username, password)
+        )
+    }
+
+    /**
+     * Progressive initial login sync: fetches Live TV categories first and flushes the initial
+     * [firstBatchSize] channels quickly so the user enters the app in ~1-2 seconds while the rest
+     * of Live TV, Movies, and Shows continue streaming cleanly in the background.
+     */
+    suspend fun syncLibraryProgressive(
+        profileId: Long,
+        serverUrl: String,
+        username: String,
+        password: String,
+        preAuthenticatedAccount: XtreamAccountInfo? = null,
+        favoriteChannelUrls: Set<String> = emptySet(),
+        favoriteVodUrls: Set<String> = emptySet(),
+        firstBatchSize: Int = INITIAL_ENTRY_BATCH_SIZE,
+        onProgress: (String) -> Unit = {},
+        onInitialContentReady: suspend () -> Unit = {},
+        onLiveSyncFinished: suspend (Int) -> Unit = {},
+        onMoviesSyncFinished: suspend (Int) -> Unit = {},
+        onChannelBatch: suspend (List<ChannelEntity>) -> Unit,
+        onVodBatch: suspend (List<VodItemEntity>) -> Unit
+    ): XtreamStreamSyncStats = withContext(Dispatchers.IO) {
+        val base = normalizeServerUrl(serverUrl)
+        val accountInfo = preAuthenticatedAccount ?: run {
+            onProgress("Authenticating with server...")
+            authenticate(base, username, password)
+        }
+
+        var signaledReady = false
+        suspend fun signalInitialReadyIfNeeded() {
+            if (!signaledReady) {
+                signaledReady = true
+                onInitialContentReady()
+            }
+        }
+
+        onProgress("Loading Live TV channels...")
+        val liveCatMap = fetchCategoryMapStreaming(base, username, password, "get_live_categories")
+        val channelCount = streamLiveChannels(
+            base = base,
+            username = username,
+            password = password,
+            profileId = profileId,
+            categoryMap = liveCatMap,
+            favoriteUrls = favoriteChannelUrls,
+            firstBatchSize = firstBatchSize,
+            onProgress = onProgress,
+            onBatch = { batch ->
+                onChannelBatch(batch)
+                signalInitialReadyIfNeeded()
+            }
+        )
+        onLiveSyncFinished(channelCount)
+
+        onProgress("Syncing Movies in background...")
+        val vodCatMap = fetchCategoryMapStreaming(base, username, password, "get_vod_categories")
+        val movieCount = streamVodMovies(
+            base = base,
+            username = username,
+            password = password,
+            profileId = profileId,
+            categoryMap = vodCatMap,
+            favoriteUrls = favoriteVodUrls,
+            firstBatchSize = if (signaledReady) BATCH_SIZE else firstBatchSize,
+            onProgress = onProgress,
+            onBatch = { batch ->
+                onVodBatch(batch)
+                signalInitialReadyIfNeeded()
+            }
+        )
+        onMoviesSyncFinished(movieCount)
+
+        onProgress("Syncing Shows in background...")
+        val seriesCatMap = fetchCategoryMapStreaming(base, username, password, "get_series_categories")
+        val seriesCount = streamSeries(
+            base = base,
+            username = username,
+            password = password,
+            profileId = profileId,
+            categoryMap = seriesCatMap,
+            favoriteUrls = favoriteVodUrls,
+            onProgress = onProgress,
+            onBatch = { batch ->
+                onVodBatch(batch)
+                signalInitialReadyIfNeeded()
+            }
+        )
+
+        // Ensure app opens even if the provider returned an empty library
+        signalInitialReadyIfNeeded()
+
         XtreamStreamSyncStats(
             accountInfo = accountInfo,
             channelCount = channelCount,
@@ -447,6 +546,7 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
         profileId: Long,
         categoryMap: Map<String, String>,
         favoriteUrls: Set<String>,
+        firstBatchSize: Int = BATCH_SIZE,
         onProgress: (String) -> Unit,
         onBatch: suspend (List<ChannelEntity>) -> Unit
     ): Int {
@@ -455,8 +555,9 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
         val url = "$base/player_api.php?username=$encUser&password=$encPass&action=get_live_streams"
         val batch = ArrayList<ChannelEntity>(BATCH_SIZE)
         var total = 0
+        var flushedFirstBatch = false
 
-        runCatching {
+        try {
             okHttpClient.newCall(buildRequest(url)).execute().use { resp ->
                 if (!resp.isSuccessful) return@use
                 val stream = resp.body?.byteStream() ?: return@use
@@ -501,16 +602,22 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
                         )
                     )
 
-                    if (batch.size >= BATCH_SIZE) {
+                    val threshold = if (!flushedFirstBatch) firstBatchSize.coerceAtLeast(1) else BATCH_SIZE
+                    if (batch.size >= threshold) {
+                        flushedFirstBatch = true
                         val toInsert = batch.toList()
                         batch.clear()
                         runBlocking { onBatch(toInsert) }
-                        if (total % 2000 == 0) {
+                        if (total % 1500 == 0 || total == firstBatchSize) {
                             onProgress("Syncing Live TV ($total channels)...")
                         }
                     }
                 }
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Keep any already-streamed channels if the connection drops mid-stream
         }
 
         if (batch.isNotEmpty()) {
@@ -528,6 +635,7 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
         profileId: Long,
         categoryMap: Map<String, String>,
         favoriteUrls: Set<String>,
+        firstBatchSize: Int = BATCH_SIZE,
         onProgress: (String) -> Unit,
         onBatch: suspend (List<VodItemEntity>) -> Unit
     ): Int {
@@ -536,8 +644,9 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
         val url = "$base/player_api.php?username=$encUser&password=$encPass&action=get_vod_streams"
         val batch = ArrayList<VodItemEntity>(BATCH_SIZE)
         var total = 0
+        var flushedFirstBatch = false
 
-        runCatching {
+        try {
             okHttpClient.newCall(buildRequest(url)).execute().use { resp ->
                 if (!resp.isSuccessful) return@use
                 val stream = resp.body?.byteStream() ?: return@use
@@ -572,16 +681,22 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
                         )
                     )
 
-                    if (batch.size >= BATCH_SIZE) {
+                    val threshold = if (!flushedFirstBatch) firstBatchSize.coerceAtLeast(1) else BATCH_SIZE
+                    if (batch.size >= threshold) {
+                        flushedFirstBatch = true
                         val toInsert = batch.toList()
                         batch.clear()
                         runBlocking { onBatch(toInsert) }
-                        if (total % 2500 == 0) {
+                        if (total % 1500 == 0 || total == firstBatchSize) {
                             onProgress("Syncing Movies ($total)...")
                         }
                     }
                 }
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Keep any already-streamed movies if the connection drops mid-stream
         }
 
         if (batch.isNotEmpty()) {
@@ -866,5 +981,6 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
 
     companion object {
         private const val BATCH_SIZE = 1500
+        const val INITIAL_ENTRY_BATCH_SIZE = 150
     }
 }

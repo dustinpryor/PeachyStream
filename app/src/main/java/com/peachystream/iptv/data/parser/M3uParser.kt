@@ -82,6 +82,34 @@ object M3uParser {
         val vodSeries = mutableListOf<ParsedM3uSeriesEpisode>()
         var detectedEpgUrl: String? = null
 
+        parseStreaming(
+            inputStream = inputStream,
+            onEpgUrl = { if (detectedEpgUrl == null) detectedEpgUrl = it },
+            onChannel = { liveChannels.add(it) },
+            onMovie = { vodMovies.add(it) },
+            onSeriesEpisode = { vodSeries.add(it) }
+        )
+
+        return ParsedM3uPlaylist(
+            detectedEpgUrl = detectedEpgUrl,
+            liveChannels = liveChannels,
+            vodMovies = vodMovies,
+            vodSeries = vodSeries
+        )
+    }
+
+    /**
+     * Streams an M3U/M3U8 input line-by-line, emitting each parsed Live channel, Movie, or Series
+     * episode immediately so initial sign-in can enter the app after the first batch without waiting
+     * for the entire playlist to download or fit in RAM.
+     */
+    fun parseStreaming(
+        inputStream: InputStream,
+        onEpgUrl: (String) -> Unit = {},
+        onChannel: (ParsedM3uChannel) -> Unit = {},
+        onMovie: (ParsedM3uVod) -> Unit = {},
+        onSeriesEpisode: (ParsedM3uSeriesEpisode) -> Unit = {}
+    ) {
         var pendingExtInf: String? = null
         var pendingUserAgent: String? = null
         var pendingReferrer: String? = null
@@ -95,8 +123,9 @@ object M3uParser {
                     when {
                         trimmed.startsWith("#EXTM3U", ignoreCase = true) -> {
                             val match = headerEpgRegex.find(trimmed)
-                            if (match != null) {
-                                detectedEpgUrl = match.groupValues[1].split(",").firstOrNull()?.trim()
+                            val found = match?.groupValues?.get(1)?.split(",")?.firstOrNull()?.trim()
+                            if (!found.isNullOrBlank()) {
+                                onEpgUrl(found)
                             }
                         }
 
@@ -128,9 +157,9 @@ object M3uParser {
                                     userAgent = pendingUserAgent,
                                     referrer = pendingReferrer,
                                     fallbackChannelNum = autoChannelNum,
-                                    liveChannels = liveChannels,
-                                    vodMovies = vodMovies,
-                                    vodSeries = vodSeries
+                                    onChannel = onChannel,
+                                    onMovie = onMovie,
+                                    onSeriesEpisode = onSeriesEpisode
                                 )
                                 autoChannelNum++
                             }
@@ -143,13 +172,6 @@ object M3uParser {
                 line = reader.readLine()
             }
         }
-
-        return ParsedM3uPlaylist(
-            detectedEpgUrl = detectedEpgUrl,
-            liveChannels = liveChannels,
-            vodMovies = vodMovies,
-            vodSeries = vodSeries
-        )
     }
 
     private fun processEntry(
@@ -158,9 +180,9 @@ object M3uParser {
         userAgent: String?,
         referrer: String?,
         fallbackChannelNum: Int,
-        liveChannels: MutableList<ParsedM3uChannel>,
-        vodMovies: MutableList<ParsedM3uVod>,
-        vodSeries: MutableList<ParsedM3uSeriesEpisode>
+        onChannel: (ParsedM3uChannel) -> Unit,
+        onMovie: (ParsedM3uVod) -> Unit,
+        onSeriesEpisode: (ParsedM3uSeriesEpisode) -> Unit
     ) {
         val commaIndex = findDisplayNameComma(extInf)
         val metaPart = if (commaIndex >= 0) extInf.substring(0, commaIndex) else extInf
@@ -235,7 +257,7 @@ object M3uParser {
                 } else {
                     "S%02dE%02d".format(season, episode)
                 }
-                vodSeries.add(
+                onSeriesEpisode(
                     ParsedM3uSeriesEpisode(
                         seriesName = seriesName,
                         episodeTitle = epTitle,
@@ -252,7 +274,7 @@ object M3uParser {
             isMovieUrl || (ext in videoExtensions && !lowerGroup.contains("live")) ||
                 (movieGroupHints.any { lowerGroup.contains(it) } && !lowerUrl.endsWith(".m3u8")) -> {
                 val year = yearRegex.find(displayName)?.groupValues?.get(1).orEmpty()
-                vodMovies.add(
+                onMovie(
                     ParsedM3uVod(
                         name = displayName,
                         streamUrl = streamUrl,
@@ -266,7 +288,7 @@ object M3uParser {
             }
 
             else -> {
-                liveChannels.add(
+                onChannel(
                     ParsedM3uChannel(
                         name = displayName,
                         normalizedName = normalizeChannelName(displayName),

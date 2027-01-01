@@ -18,9 +18,14 @@ import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.data.local.VodUserStateEntity
 import com.peachystream.iptv.data.parser.M3uParser
 import com.peachystream.iptv.data.parser.ParsedM3uPlaylist
+import com.peachystream.iptv.data.parser.ParsedM3uSeriesEpisode
 import com.peachystream.iptv.data.parser.XmltvParser
 import com.peachystream.iptv.data.remote.XtreamApiClient
+import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -311,28 +316,67 @@ class IptvRepository(
         m3uUrl: String,
         epgUrl: String?,
         avatarColorHex: String = "#FF8E6E",
-        onProgress: (String) -> Unit = {}
+        onProgress: (String) -> Unit = {},
+        onInitialReady: (Long) -> Unit = {},
+        onStageComplete: () -> Unit = {}
     ): Result<Long> = withContext(Dispatchers.IO) {
-        runCatching {
-            val previousActiveId = profileDao.getActiveProfile()?.id
-            val profileId = profileDao.insert(
-                PlaylistProfileEntity(
-                    name = name.trim().ifBlank { "My M3U Playlist" },
-                    sourceType = PlaylistSourceType.M3U_URL.name,
-                    m3uUrl = m3uUrl.trim(),
-                    epgUrl = epgUrl?.trim()?.takeIf { it.isNotBlank() },
-                    avatarColorHex = avatarColorHex,
-                    isActive = false
+        val cleanUrl = m3uUrl.trim()
+        val previousActiveId = profileDao.getActiveProfile()?.id
+        var createdProfileId: Long? = null
+        var enteredApp = false
+        try {
+            onProgress("Connecting to playlist URL...")
+            val req = Request.Builder()
+                .url(cleanUrl)
+                .header("User-Agent", "PeachyStream/1.0")
+                .build()
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Playlist download failed: HTTP ${resp.code}")
+                }
+                val stream = resp.body?.byteStream()
+                    ?: throw IllegalStateException("Empty M3U playlist response")
+
+                val profileId = profileDao.insert(
+                    PlaylistProfileEntity(
+                        name = name.trim().ifBlank { "My M3U Playlist" },
+                        sourceType = PlaylistSourceType.M3U_URL.name,
+                        m3uUrl = cleanUrl,
+                        epgUrl = epgUrl?.trim()?.takeIf { it.isNotBlank() },
+                        avatarColorHex = avatarColorHex,
+                        isActive = false
+                    )
                 )
-            )
-            try {
-                syncProfile(profileId, includeEpg = false, onProgress = onProgress).getOrThrow()
-                profileDao.setActiveProfile(profileId)
-                profileId
-            } catch (e: Throwable) {
-                deleteProfileData(profileId)
+                createdProfileId = profileId
+
+                syncMutex.withLock {
+                    streamInitialM3uIntoProfile(
+                        profileId = profileId,
+                        inputStream = stream,
+                        initialEpgUrl = epgUrl?.trim()?.takeIf { it.isNotBlank() },
+                        onProgress = onProgress,
+                        onInitialReady = {
+                            if (!enteredApp) {
+                                enteredApp = true
+                                profileDao.setActiveProfile(profileId)
+                                onInitialReady(profileId)
+                            }
+                        }
+                    )
+                }
+                onStageComplete()
+                Result.success(profileId)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Throwable) {
+            if (!enteredApp) {
+                createdProfileId?.let { deleteProfileData(it) }
                 if (previousActiveId != null) profileDao.setActiveProfile(previousActiveId)
-                throw e
+                Result.failure(e)
+            } else {
+                // Already inside the app with initial channels loaded — preserve profile & partial data
+                Result.success(createdProfileId!!)
             }
         }
     }
@@ -342,10 +386,14 @@ class IptvRepository(
         rawM3uContent: String,
         epgUrl: String?,
         avatarColorHex: String = "#FFB088",
-        onProgress: (String) -> Unit = {}
+        onProgress: (String) -> Unit = {},
+        onInitialReady: (Long) -> Unit = {},
+        onStageComplete: () -> Unit = {}
     ): Result<Long> = withContext(Dispatchers.IO) {
-        runCatching {
-            val previousActiveId = profileDao.getActiveProfile()?.id
+        val previousActiveId = profileDao.getActiveProfile()?.id
+        var createdProfileId: Long? = null
+        var enteredApp = false
+        try {
             val profileId = profileDao.insert(
                 PlaylistProfileEntity(
                     name = name.trim().ifBlank { "Imported M3U" },
@@ -356,14 +404,34 @@ class IptvRepository(
                     isActive = false
                 )
             )
-            try {
-                syncProfile(profileId, includeEpg = false, onProgress = onProgress).getOrThrow()
-                profileDao.setActiveProfile(profileId)
-                profileId
-            } catch (e: Throwable) {
-                deleteProfileData(profileId)
+            createdProfileId = profileId
+
+            syncMutex.withLock {
+                streamInitialM3uIntoProfile(
+                    profileId = profileId,
+                    inputStream = rawM3uContent.byteInputStream(Charsets.UTF_8),
+                    initialEpgUrl = epgUrl?.trim()?.takeIf { it.isNotBlank() },
+                    onProgress = onProgress,
+                    onInitialReady = {
+                        if (!enteredApp) {
+                            enteredApp = true
+                            profileDao.setActiveProfile(profileId)
+                            onInitialReady(profileId)
+                        }
+                    }
+                )
+            }
+            onStageComplete()
+            Result.success(profileId)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Throwable) {
+            if (!enteredApp) {
+                createdProfileId?.let { deleteProfileData(it) }
                 if (previousActiveId != null) profileDao.setActiveProfile(previousActiveId)
-                throw e
+                Result.failure(e)
+            } else {
+                Result.success(createdProfileId!!)
             }
         }
     }
@@ -375,39 +443,279 @@ class IptvRepository(
         password: String,
         customEpgUrl: String?,
         avatarColorHex: String = "#FF6B5B",
-        onProgress: (String) -> Unit = {}
+        onProgress: (String) -> Unit = {},
+        onInitialReady: (Long) -> Unit = {},
+        onStageComplete: () -> Unit = {}
     ): Result<Long> = withContext(Dispatchers.IO) {
-        runCatching {
-            val previousActiveId = profileDao.getActiveProfile()?.id
+        val previousActiveId = profileDao.getActiveProfile()?.id
+        var createdProfileId: Long? = null
+        var enteredApp = false
+        try {
             val cleanServer = xtreamApiClient.normalizeServerUrl(serverUrl)
+            val cleanUser = username.trim()
+            val cleanPass = password.trim()
             onProgress("Verifying Xtream credentials...")
-            val authInfo = xtreamApiClient.authenticate(cleanServer, username.trim(), password.trim())
+            val authInfo = xtreamApiClient.authenticate(cleanServer, cleanUser, cleanPass)
             val resolvedEpg = customEpgUrl?.trim()?.takeIf { it.isNotBlank() }
-                ?: xtreamApiClient.buildXmltvUrl(cleanServer, username.trim(), password.trim())
+                ?: xtreamApiClient.buildXmltvUrl(cleanServer, cleanUser, cleanPass)
 
             val profileId = profileDao.insert(
                 PlaylistProfileEntity(
                     name = name.trim().ifBlank { authInfo.username },
                     sourceType = PlaylistSourceType.XTREAM.name,
                     xtreamServerUrl = cleanServer,
-                    xtreamUsername = username.trim(),
-                    xtreamPassword = password.trim(),
+                    xtreamUsername = cleanUser,
+                    xtreamPassword = cleanPass,
                     epgUrl = resolvedEpg,
                     avatarColorHex = avatarColorHex,
                     isActive = false,
                     expiryTimestamp = authInfo.expiryEpochSec?.times(1000L)
                 )
             )
-            try {
-                // Sync library in O(1)-RAM streaming batches; EPG syncs asynchronously after login
-                syncProfile(profileId, includeEpg = false, onProgress = onProgress).getOrThrow()
-                profileDao.setActiveProfile(profileId)
-                profileId
-            } catch (e: Throwable) {
-                deleteProfileData(profileId)
-                if (previousActiveId != null) profileDao.setActiveProfile(previousActiveId)
-                throw e
+            createdProfileId = profileId
+
+            val ctx = currentCoroutineContext()
+            syncMutex.withLock {
+                val stats = xtreamApiClient.syncLibraryProgressive(
+                    profileId = profileId,
+                    serverUrl = cleanServer,
+                    username = cleanUser,
+                    password = cleanPass,
+                    preAuthenticatedAccount = authInfo,
+                    firstBatchSize = XtreamApiClient.INITIAL_ENTRY_BATCH_SIZE,
+                    onProgress = onProgress,
+                    onInitialContentReady = {
+                        ctx.ensureActive()
+                        if (!enteredApp && profileDao.getById(profileId) != null) {
+                            enteredApp = true
+                            profileDao.setActiveProfile(profileId)
+                            onInitialReady(profileId)
+                        }
+                    },
+                    onLiveSyncFinished = { liveCount ->
+                        profileDao.getById(profileId)?.let { cur ->
+                            profileDao.update(cur.copy(channelCount = liveCount))
+                        }
+                        onStageComplete()
+                    },
+                    onMoviesSyncFinished = { movieCount ->
+                        profileDao.getById(profileId)?.let { cur ->
+                            profileDao.update(cur.copy(vodCount = movieCount))
+                        }
+                    },
+                    onChannelBatch = { batch ->
+                        ctx.ensureActive()
+                        if (profileDao.getById(profileId) != null) {
+                            channelDao.insertAll(batch)
+                        }
+                    },
+                    onVodBatch = { batch ->
+                        ctx.ensureActive()
+                        if (profileDao.getById(profileId) != null) {
+                            vodDao.insertAll(batch)
+                        }
+                    }
+                )
+
+                profileDao.getById(profileId)?.let { cur ->
+                    profileDao.update(
+                        cur.copy(
+                            epgUrl = cur.epgUrl?.takeIf { it.isNotBlank() } ?: stats.xmltvUrl,
+                            channelCount = stats.channelCount,
+                            vodCount = stats.movieCount + stats.seriesCount,
+                            expiryTimestamp = stats.accountInfo.expiryEpochSec?.times(1000L),
+                            lastSyncedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
             }
+            onStageComplete()
+            Result.success(profileId)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Throwable) {
+            if (!enteredApp) {
+                createdProfileId?.let { deleteProfileData(it) }
+                if (previousActiveId != null) profileDao.setActiveProfile(previousActiveId)
+                Result.failure(e)
+            } else {
+                Result.success(createdProfileId!!)
+            }
+        }
+    }
+
+    private suspend fun streamInitialM3uIntoProfile(
+        profileId: Long,
+        inputStream: InputStream,
+        initialEpgUrl: String?,
+        onProgress: (String) -> Unit,
+        onInitialReady: suspend () -> Unit
+    ) {
+        val ctx = currentCoroutineContext()
+        val channelBatch = ArrayList<ChannelEntity>(500)
+        val movieBatch = ArrayList<VodItemEntity>(500)
+        val seriesByName = LinkedHashMap<String, MutableList<ParsedM3uSeriesEpisode>>()
+        var detectedEpgUrl: String? = initialEpgUrl
+        var channelCount = 0
+        var movieCount = 0
+        var entered = false
+        var flushedFirstChannels = false
+        var flushedFirstMovies = false
+
+        suspend fun signalEnteredIfNeeded() {
+            if (!entered) {
+                entered = true
+                onInitialReady()
+            }
+        }
+
+        suspend fun flushChannels() {
+            if (channelBatch.isEmpty()) return
+            ctx.ensureActive()
+            val toInsert = channelBatch.toList()
+            channelBatch.clear()
+            if (profileDao.getById(profileId) != null) {
+                channelDao.insertAll(toInsert)
+                signalEnteredIfNeeded()
+            }
+        }
+
+        suspend fun flushMovies() {
+            if (movieBatch.isEmpty()) return
+            ctx.ensureActive()
+            val toInsert = movieBatch.toList()
+            movieBatch.clear()
+            if (profileDao.getById(profileId) != null) {
+                vodDao.insertAll(toInsert)
+                signalEnteredIfNeeded()
+            }
+        }
+
+        onProgress("Loading initial channels...")
+        M3uParser.parseStreaming(
+            inputStream = inputStream,
+            onEpgUrl = { found ->
+                if (detectedEpgUrl.isNullOrBlank()) detectedEpgUrl = found
+            },
+            onChannel = { ch ->
+                channelCount++
+                channelBatch.add(
+                    ChannelEntity(
+                        profileId = profileId,
+                        name = ch.name,
+                        normalizedName = ch.normalizedName,
+                        streamUrl = ch.streamUrl,
+                        logoUrl = ch.logoUrl,
+                        groupTitle = ch.groupTitle,
+                        tvgId = ch.tvgId,
+                        tvgName = ch.tvgName,
+                        channelNumber = ch.channelNumber,
+                        userAgent = ch.userAgent,
+                        referrer = ch.referrer,
+                        isFavorite = false,
+                        isAdult = ch.isAdult,
+                        catchupDays = ch.catchupDays,
+                        catchupType = ch.catchupType,
+                        catchupSource = ch.catchupSource
+                    )
+                )
+                val threshold = if (!flushedFirstChannels) XtreamApiClient.INITIAL_ENTRY_BATCH_SIZE else 500
+                if (channelBatch.size >= threshold) {
+                    flushedFirstChannels = true
+                    runBlocking { flushChannels() }
+                    if (channelCount % 1500 == 0 || channelCount == XtreamApiClient.INITIAL_ENTRY_BATCH_SIZE) {
+                        onProgress("Syncing Live TV ($channelCount channels)...")
+                    }
+                }
+            },
+            onMovie = { m ->
+                movieCount++
+                movieBatch.add(
+                    VodItemEntity(
+                        profileId = profileId,
+                        vodType = VodType.MOVIE.name,
+                        name = m.name,
+                        categoryName = m.categoryName,
+                        posterUrl = m.posterUrl,
+                        releaseYear = m.releaseYear,
+                        streamUrl = m.streamUrl,
+                        containerExtension = m.containerExtension,
+                        isFavorite = false,
+                        isAdult = m.isAdult
+                    )
+                )
+                val threshold = if (!flushedFirstMovies && !entered) XtreamApiClient.INITIAL_ENTRY_BATCH_SIZE else 500
+                if (movieBatch.size >= threshold) {
+                    flushedFirstMovies = true
+                    runBlocking { flushMovies() }
+                    if (movieCount % 1500 == 0 || movieCount == XtreamApiClient.INITIAL_ENTRY_BATCH_SIZE) {
+                        onProgress("Syncing Movies ($movieCount)...")
+                    }
+                }
+            },
+            onSeriesEpisode = { ep ->
+                seriesByName.getOrPut(ep.seriesName) { mutableListOf() }.add(ep)
+            }
+        )
+
+        flushChannels()
+        flushMovies()
+
+        var seriesCount = 0
+        if (seriesByName.isNotEmpty() && profileDao.getById(profileId) != null) {
+            onProgress("Syncing Shows (${seriesByName.size})...")
+            for ((seriesName, episodes) in seriesByName) {
+                ctx.ensureActive()
+                val first = episodes.first()
+                val syntheticUrl = "m3u://series/${seriesName.lowercase()}"
+                val seriesIds = vodDao.insertAll(
+                    listOf(
+                        VodItemEntity(
+                            profileId = profileId,
+                            vodType = VodType.SERIES.name,
+                            name = seriesName,
+                            categoryName = first.categoryName,
+                            posterUrl = first.posterUrl,
+                            streamUrl = syntheticUrl,
+                            isFavorite = false,
+                            isAdult = first.isAdult
+                        )
+                    )
+                )
+                val seriesRowId = seriesIds.firstOrNull() ?: continue
+                episodes.chunked(500).forEach { chunk ->
+                    episodeDao.insertAll(
+                        chunk.map { ep ->
+                            SeriesEpisodeEntity(
+                                profileId = profileId,
+                                seriesId = seriesRowId,
+                                seasonNumber = ep.seasonNumber,
+                                episodeNumber = ep.episodeNumber,
+                                title = ep.episodeTitle,
+                                thumbnailUrl = ep.posterUrl,
+                                streamUrl = ep.streamUrl
+                            )
+                        }
+                    )
+                }
+                seriesCount++
+                if (!entered && seriesCount >= 25) {
+                    signalEnteredIfNeeded()
+                }
+            }
+        }
+
+        signalEnteredIfNeeded()
+
+        profileDao.getById(profileId)?.let { cur ->
+            profileDao.update(
+                cur.copy(
+                    epgUrl = detectedEpgUrl ?: cur.epgUrl,
+                    channelCount = channelCount,
+                    vodCount = movieCount + seriesCount,
+                    lastSyncedAt = System.currentTimeMillis()
+                )
+            )
         }
     }
 

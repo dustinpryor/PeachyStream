@@ -143,6 +143,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _syncProgressText = MutableStateFlow<String?>(null)
     val syncProgressText: StateFlow<String?> = _syncProgressText.asStateFlow()
 
+    private val _isBackgroundSyncing = MutableStateFlow(false)
+    val isBackgroundSyncing: StateFlow<Boolean> = _isBackgroundSyncing.asStateFlow()
+
+    private val _backgroundSyncText = MutableStateFlow<String?>(null)
+    val backgroundSyncText: StateFlow<String?> = _backgroundSyncText.asStateFlow()
+
+    private var initialSyncJob: Job? = null
+
     private val _isRefreshingSports = MutableStateFlow(false)
     val isRefreshingSports: StateFlow<Boolean> = _isRefreshingSports.asStateFlow()
 
@@ -1031,85 +1039,140 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun addM3uUrlProfile(name: String, url: String, epgUrl: String?) {
-        viewModelScope.launch {
+    private fun launchProgressiveProfileAdd(
+        displayName: String,
+        initialProgressText: String,
+        errorPrefix: String,
+        block: suspend (
+            onProgress: (String) -> Unit,
+            onInitialReady: (Long) -> Unit,
+            onStageComplete: () -> Unit
+        ) -> Result<Long>
+    ) {
+        initialSyncJob?.cancel()
+        _isBackgroundSyncing.value = false
+        _backgroundSyncText.value = null
+        initialSyncJob = viewModelScope.launch {
             _isSyncing.value = true
-            _syncProgressText.value = "Downloading M3U playlist..."
+            _syncProgressText.value = initialProgressText
             _authError.value = null
-            val res = repo.addM3uUrlProfile(name, url, epgUrl) { msg ->
-                _syncProgressText.value = msg
+            var enteredApp = false
+            try {
+                val res = block(
+                    { msg ->
+                        if (enteredApp) {
+                            _backgroundSyncText.value = msg
+                        } else {
+                            _syncProgressText.value = msg
+                        }
+                    },
+                    { _ ->
+                        if (!enteredApp) {
+                            enteredApp = true
+                            // Brand-new profile has 0 favorites yet: open on All so newly arriving channels appear immediately
+                            _liveFilter.value = ListFilterState(category = "All")
+                            _moviesFilter.value = ListFilterState()
+                            _showsFilter.value = ListFilterState()
+                            _isSyncing.value = false
+                            _syncProgressText.value = null
+                            _isBackgroundSyncing.value = true
+                            _backgroundSyncText.value = "Syncing rest of library in background..."
+                            _sportsMatchTick.value++
+                        }
+                    },
+                    {
+                        _sportsMatchTick.value++
+                        _universalSearchRefreshTick.value++
+                    }
+                )
+
+                res.fold(
+                    onSuccess = { profileId ->
+                        if (!enteredApp) {
+                            _liveFilter.value = ListFilterState(category = "All")
+                            _moviesFilter.value = ListFilterState()
+                            _showsFilter.value = ListFilterState()
+                            _isSyncing.value = false
+                            _syncProgressText.value = null
+                        }
+                        _isBackgroundSyncing.value = true
+                        _backgroundSyncText.value = "Syncing TV guide EPG in background..."
+                        runCatching { repo.syncXmltvForActiveProfile(profileId) }
+                        _sportsMatchTick.value++
+                        _universalSearchRefreshTick.value++
+                        _isBackgroundSyncing.value = false
+                        _backgroundSyncText.value = null
+                        _statusBanner.value = "Finished syncing '$displayName'!"
+                    },
+                    onFailure = { err ->
+                        _isSyncing.value = false
+                        _syncProgressText.value = null
+                        _isBackgroundSyncing.value = false
+                        _backgroundSyncText.value = null
+                        val msg = "$errorPrefix: ${err.message}"
+                        _authError.value = msg
+                        _statusBanner.value = msg
+                    }
+                )
+            } finally {
+                _isSyncing.value = false
+                _syncProgressText.value = null
+                _isBackgroundSyncing.value = false
+                _backgroundSyncText.value = null
             }
-            _isSyncing.value = false
-            _syncProgressText.value = null
-            res.fold(
-                onSuccess = { profileId ->
-                    resetTabFilters()
-                    _statusBanner.value = "Playlist '$name' synced!"
-                    launchBackgroundEpgSync(profileId)
-                },
-                onFailure = { err ->
-                    val msg = "Failed to load M3U: ${err.message}"
-                    _authError.value = msg
-                    _statusBanner.value = msg
-                }
+        }
+    }
+
+    fun addM3uUrlProfile(name: String, url: String, epgUrl: String?) {
+        launchProgressiveProfileAdd(
+            displayName = name.ifBlank { "My M3U Playlist" },
+            initialProgressText = "Connecting to M3U playlist...",
+            errorPrefix = "Failed to load M3U"
+        ) { onProgress, onInitialReady, onStageComplete ->
+            repo.addM3uUrlProfile(
+                name = name,
+                m3uUrl = url,
+                epgUrl = epgUrl,
+                onProgress = onProgress,
+                onInitialReady = onInitialReady,
+                onStageComplete = onStageComplete
             )
         }
     }
 
     fun addLocalM3uProfile(name: String, rawContent: String, epgUrl: String?) {
-        viewModelScope.launch {
-            _isSyncing.value = true
-            _syncProgressText.value = "Parsing local playlist..."
-            _authError.value = null
-            val res = repo.addLocalM3uProfile(name, rawContent, epgUrl) { msg ->
-                _syncProgressText.value = msg
-            }
-            _isSyncing.value = false
-            _syncProgressText.value = null
-            res.fold(
-                onSuccess = { profileId ->
-                    resetTabFilters()
-                    _statusBanner.value = "Imported local playlist '$name'!"
-                    launchBackgroundEpgSync(profileId)
-                },
-                onFailure = { err ->
-                    val msg = "Import failed: ${err.message}"
-                    _authError.value = msg
-                    _statusBanner.value = msg
-                }
+        launchProgressiveProfileAdd(
+            displayName = name.ifBlank { "Imported M3U" },
+            initialProgressText = "Loading initial channels...",
+            errorPrefix = "Import failed"
+        ) { onProgress, onInitialReady, onStageComplete ->
+            repo.addLocalM3uProfile(
+                name = name,
+                rawM3uContent = rawContent,
+                epgUrl = epgUrl,
+                onProgress = onProgress,
+                onInitialReady = onInitialReady,
+                onStageComplete = onStageComplete
             )
         }
     }
 
     fun addXtreamProfile(name: String, server: String, username: String, password: String, epgUrl: String?) {
-        viewModelScope.launch {
-            _isSyncing.value = true
-            _syncProgressText.value = "Connecting to Xtream server..."
-            _authError.value = null
-            val res = repo.addXtreamProfile(name, server, username, password, epgUrl) { msg ->
-                _syncProgressText.value = msg
-            }
-            _isSyncing.value = false
-            _syncProgressText.value = null
-            res.fold(
-                onSuccess = { profileId ->
-                    resetTabFilters()
-                    _statusBanner.value = "Signed into '$name'! Syncing EPG in background..."
-                    launchBackgroundEpgSync(profileId)
-                },
-                onFailure = { err ->
-                    val msg = "Login failed: ${err.message}"
-                    _authError.value = msg
-                    _statusBanner.value = msg
-                }
+        launchProgressiveProfileAdd(
+            displayName = name.ifBlank { username.trim() },
+            initialProgressText = "Connecting to Xtream server...",
+            errorPrefix = "Login failed"
+        ) { onProgress, onInitialReady, onStageComplete ->
+            repo.addXtreamProfile(
+                name = name,
+                serverUrl = server,
+                username = username,
+                password = password,
+                customEpgUrl = epgUrl,
+                onProgress = onProgress,
+                onInitialReady = onInitialReady,
+                onStageComplete = onStageComplete
             )
-        }
-    }
-
-    private fun launchBackgroundEpgSync(profileId: Long) {
-        viewModelScope.launch {
-            repo.syncXmltvForActiveProfile(profileId)
-            _sportsMatchTick.value++
         }
     }
 
@@ -1120,6 +1183,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun switchProfile(profileId: Long) {
+        initialSyncJob?.cancel()
+        _isBackgroundSyncing.value = false
+        _backgroundSyncText.value = null
         viewModelScope.launch {
             livePreviewManager.releaseAll()
             _parentalUnlocked.value = false
@@ -1130,6 +1196,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun signOut() {
+        initialSyncJob?.cancel()
+        _isBackgroundSyncing.value = false
+        _backgroundSyncText.value = null
         viewModelScope.launch {
             livePreviewManager.releaseAll()
             _parentalUnlocked.value = false
@@ -1140,6 +1209,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun deleteProfile(profileId: Long) {
+        initialSyncJob?.cancel()
+        _isBackgroundSyncing.value = false
+        _backgroundSyncText.value = null
         viewModelScope.launch {
             livePreviewManager.releaseAll()
             resetTabFilters()
@@ -1190,7 +1262,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun syncShowsOnly(force: Boolean = false) {
         val id = activeProfile.value?.id ?: return
-        if (_isSyncing.value || _isSyncingShows.value) return
+        if (_isSyncing.value || _isSyncingShows.value || _isBackgroundSyncing.value) return
         if (!force && id in autoSyncedShowsProfileIds) return
         autoSyncedShowsProfileIds.add(id)
 
