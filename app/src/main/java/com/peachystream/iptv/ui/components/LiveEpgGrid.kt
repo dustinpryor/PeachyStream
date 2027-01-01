@@ -1,11 +1,9 @@
 package com.peachystream.iptv.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -165,6 +163,8 @@ fun LiveEpgGridView(
     onOpenCatchup: (ChannelEntity) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
     onChannelLongClick: ((ChannelEntity) -> Unit)? = null,
+    onHideCategory: ((String) -> Unit)? = null,
+    isTv: Boolean = false,
     supportsLivePreview: Boolean = false,
     activePreviewChannelId: Long? = null,
     modifier: Modifier = Modifier
@@ -182,6 +182,7 @@ fun LiveEpgGridView(
     val dayFmt = remember { SimpleDateFormat("EEE, MMM d", Locale.US) }
 
     var selectedEntry by remember { mutableStateOf<Pair<ChannelEntity, EpgProgramEntity>?>(null) }
+    var longPressedProgram by remember { mutableStateOf<Pair<ChannelEntity, EpgProgramEntity>?>(null) }
 
     // Scroll timeline to "Now" (with 30 minutes of past context visible) whenever we snap to shiftHours == 0
     LaunchedEffect(windowStartMs, shiftHours) {
@@ -204,6 +205,62 @@ fun LiveEpgGridView(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        if (isTv) {
+            // On TV, keep the guide free of an extra row of timeline focus stops unless shifted away from Now.
+            if (shiftHours != 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = PeachyColors.PeachPrimary.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, PeachyColors.PeachPrimary),
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                            .peachyClickable(
+                                onClick = {
+                                    onJumpToNow()
+                                    if (nowMs in windowStartMs..windowEndMs) {
+                                        val offsetMin = ((nowMs - 30L * 60_000L - windowStartMs) / 60_000f).coerceAtLeast(0f)
+                                        val px = with(density) { (DP_PER_MINUTE * offsetMin).toPx().toInt() }
+                                        scope.launch { horizontalScrollState.animateScrollTo(px) }
+                                    }
+                                }
+                            )
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Schedule,
+                                contentDescription = "Back to Now",
+                                tint = PeachyColors.PeachPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Back to Now",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PeachyColors.PeachPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        text = rangeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PeachyColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
         // Timeline navigation strip: scroll back/forward by 12h or snap right back to Now
         Row(
             modifier = Modifier
@@ -315,6 +372,7 @@ fun LiveEpgGridView(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        }
 
         // Sticky Top Time Ruler
         Row(
@@ -411,6 +469,7 @@ fun LiveEpgGridView(
                     totalTimelineWidth = totalTimelineWidth,
                     horizontalScrollState = horizontalScrollState,
                     timeFmt = timeFmt,
+                    isTv = isTv,
                     isPreviewing = supportsLivePreview && channel.id == activePreviewChannelId,
                     onWatchLive = { onWatchLive(channel) },
                     onOpenCatchup = { onOpenCatchup(channel) },
@@ -423,6 +482,9 @@ fun LiveEpgGridView(
                         } else {
                             selectedEntry = channel to prog
                         }
+                    },
+                    onProgramLongClick = { prog ->
+                        longPressedProgram = channel to prog
                     }
                 )
             }
@@ -448,6 +510,51 @@ fun LiveEpgGridView(
         }
     }
 
+    longPressedProgram?.let { (channel, program) ->
+        val catchupCutoffMs = if (channel.catchupDays > 0) {
+            nowMs - channel.catchupDays.coerceIn(1, 14) * 24L * 3600_000L
+        } else {
+            Long.MAX_VALUE
+        }
+        val canCatchup = channel.catchupDays > 0 && program.startTimeMs <= nowMs && program.endTimeMs >= catchupCutoffMs
+        EpgProgramQuickActionsDialog(
+            channel = channel,
+            program = program,
+            canCatchup = canCatchup,
+            showJumpToNow = shiftHours != 0,
+            onToggleFavorite = { onToggleFavorite(channel) },
+            onWatchLiveFullscreen = { (onWatchLiveFullscreen ?: onWatchLive)(channel) },
+            onPlayCatchup = if (canCatchup) {
+                {
+                    onPlayCatchupProgram(
+                        channel,
+                        CatchupProgram(
+                            id = "epg_${program.id}",
+                            title = program.title,
+                            description = program.description,
+                            startTimeMs = program.startTimeMs,
+                            endTimeMs = program.endTimeMs,
+                            hasArchive = true,
+                            isNowPlaying = nowMs in program.startTimeMs..program.endTimeMs
+                        )
+                    )
+                }
+            } else null,
+            onShowDetails = { selectedEntry = channel to program },
+            onOpenCatchupArchive = if (channel.catchupDays > 0) ({ onOpenCatchup(channel) }) else null,
+            onHideCategory = onHideCategory,
+            onJumpToNow = {
+                onJumpToNow()
+                if (nowMs in windowStartMs..windowEndMs) {
+                    val offsetMin = ((nowMs - 30L * 60_000L - windowStartMs) / 60_000f).coerceAtLeast(0f)
+                    val px = with(density) { (DP_PER_MINUTE * offsetMin).toPx().toInt() }
+                    scope.launch { horizontalScrollState.animateScrollTo(px) }
+                }
+            },
+            onDismiss = { longPressedProgram = null }
+        )
+    }
+
     selectedEntry?.let { (channel, program) ->
         EpgGridProgramDialog(
             channel = channel,
@@ -457,6 +564,7 @@ fun LiveEpgGridView(
                 selectedEntry = null
                 (onWatchLiveFullscreen ?: onWatchLive)(channel)
             },
+            onToggleFavorite = { onToggleFavorite(channel) },
             onPlayCatchup = {
                 selectedEntry = null
                 onPlayCatchupProgram(
@@ -477,7 +585,6 @@ fun LiveEpgGridView(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EpgChannelTimelineRow(
     channel: ChannelEntity,
@@ -488,14 +595,15 @@ private fun EpgChannelTimelineRow(
     totalTimelineWidth: Dp,
     horizontalScrollState: androidx.compose.foundation.ScrollState,
     timeFmt: SimpleDateFormat,
+    isTv: Boolean = false,
     isPreviewing: Boolean = false,
     onWatchLive: () -> Unit,
     onOpenCatchup: () -> Unit,
     onToggleFavorite: () -> Unit,
     onChannelLongClick: (() -> Unit)? = null,
-    onProgramClick: (EpgProgramEntity) -> Unit
+    onProgramClick: (EpgProgramEntity) -> Unit,
+    onProgramLongClick: (EpgProgramEntity) -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
     val catchupCutoffMs = if (channel.catchupDays > 0) {
         nowMs - channel.catchupDays.coerceIn(1, 14) * 24L * 3600_000L
     } else {
@@ -519,14 +627,9 @@ private fun EpgChannelTimelineRow(
                 .fillMaxHeight()
                 .padding(end = 3.dp)
                 .tvFocusHighlight(RoundedCornerShape(8.dp))
-                .combinedClickable(
+                .peachyClickable(
                     onClick = onWatchLive,
-                    onLongClick = onChannelLongClick?.let { handler ->
-                        {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            handler()
-                        }
-                    }
+                    onLongClick = onChannelLongClick
                 )
         ) {
             Row(
@@ -568,26 +671,23 @@ private fun EpgChannelTimelineRow(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    // Visual indicators only (no tiny nested focus traps — hold OK for Favorites & Catch-Up)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorite",
-                            tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary.copy(alpha = 0.6f),
-                            modifier = Modifier
-                                .size(13.dp)
-                                .clickable(onClick = onToggleFavorite)
+                            contentDescription = if (channel.isFavorite) "Favorite" else null,
+                            tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary.copy(alpha = 0.55f),
+                            modifier = Modifier.size(12.dp)
                         )
                         if (channel.catchupDays > 0) {
                             Icon(
                                 imageVector = Icons.Filled.Replay,
                                 contentDescription = "Catch-Up",
                                 tint = PeachyColors.PeachPrimary,
-                                modifier = Modifier
-                                    .size(13.dp)
-                                    .clickable(onClick = onOpenCatchup)
+                                modifier = Modifier.size(12.dp)
                             )
                         }
                     }
@@ -618,13 +718,21 @@ private fun EpgChannelTimelineRow(
                                 .padding(horizontal = 1.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(PeachyColors.SurfaceDark.copy(alpha = 0.55f))
-                                .clickable(onClick = onWatchLive)
+                                .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                .peachyClickable(
+                                    onClick = onWatchLive,
+                                    onLongClick = onChannelLongClick
+                                )
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (segWidth >= 80.dp) {
                                 Text(
-                                    text = "No guide data • Tap to watch live",
+                                    text = if (isTv) {
+                                        "No guide data • OK to watch • Hold OK for options"
+                                    } else {
+                                        "No guide data • Tap to watch live"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = PeachyColors.TextSecondary.copy(alpha = 0.55f),
                                     maxLines = 1,
@@ -660,7 +768,10 @@ private fun EpgChannelTimelineRow(
                                     shape = RoundedCornerShape(8.dp)
                                 )
                                 .tvFocusHighlight(RoundedCornerShape(8.dp))
-                                .clickable { onProgramClick(prog) }
+                                .peachyClickable(
+                                    onClick = { onProgramClick(prog) },
+                                    onLongClick = { onProgramLongClick(prog) }
+                                )
                                 .padding(horizontal = 8.dp, vertical = 5.dp)
                         ) {
                             Column(
@@ -732,6 +843,7 @@ private fun EpgGridProgramDialog(
     program: EpgProgramEntity,
     nowMs: Long,
     onWatchLive: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onPlayCatchup: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -758,7 +870,7 @@ private fun EpgGridProgramDialog(
             border = BorderStroke(1.dp, PeachyColors.BorderSubtle),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .widthIn(max = 500.dp)
+                .widthIn(max = 520.dp)
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -782,7 +894,10 @@ private fun EpgGridProgramDialog(
                             color = PeachyColors.TextPrimary
                         )
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.tvFocusHighlight(CircleShape)
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = "Close",
@@ -883,6 +998,18 @@ private fun EpgGridProgramDialog(
                                 Text("From Start")
                             }
                         }
+                    }
+                    OutlinedButton(
+                        onClick = onToggleFavorite,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
+                    ) {
+                        Icon(
+                            imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = if (channel.isFavorite) "Remove favorite" else "Favorite",
+                            tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }

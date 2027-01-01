@@ -6,10 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,14 +34,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Card
@@ -57,10 +52,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,10 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,15 +83,19 @@ import com.peachystream.iptv.player.LivePreviewPolicy
 import com.peachystream.iptv.ui.ChannelNowNext
 import com.peachystream.iptv.ui.ListFilterState
 import com.peachystream.iptv.ui.components.ChannelQuickActionsDialog
+import com.peachystream.iptv.ui.components.LiveCategoryQuickActionsDialog
 import com.peachystream.iptv.ui.components.LiveChannelPreviewPanel
 import com.peachystream.iptv.ui.components.LiveEpgGridView
 import com.peachystream.iptv.ui.components.SortOrderDialog
+import com.peachystream.iptv.ui.components.peachyClickable
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private val SMART_LIVE_CATEGORIES = setOf("Favorites", "Recently Watched", "Catch-Up", "All")
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -119,6 +115,7 @@ fun LiveTvScreen(
     catchupChannel: ChannelEntity? = null,
     catchupPrograms: List<CatchupProgram> = emptyList(),
     isLoadingCatchup: Boolean = false,
+    isTv: Boolean = false,
     supportsLivePreview: Boolean = false,
     previewChannel: ChannelEntity? = null,
     previewNowNext: ChannelNowNext? = null,
@@ -132,11 +129,9 @@ fun LiveTvScreen(
     onClosePreview: () -> Unit = {},
     onStartPreview: (ChannelEntity) -> Unit = {},
     onOpenFullscreenFromPreview: (ChannelEntity) -> Unit = {},
-    onSetLiveViewMode: (String) -> Unit = {},
     onSelectSortOrder: (LiveSortOrder) -> Unit = {},
     onShiftEpgGridTimeline: (Int) -> Unit = {},
     onJumpEpgGridToNow: () -> Unit = {},
-    onSearchChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
     onToggleFavoritesOnly: (Boolean) -> Unit,
     onManageCategories: () -> Unit,
@@ -149,12 +144,11 @@ fun LiveTvScreen(
     onToggleFavorite: (ChannelEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val searchQuery = filterState.query
     val selectedCategory = filterState.category
     val isGridMode = liveViewMode.equals("GRID", ignoreCase = true)
     var longPressedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
+    var longPressedCategory by remember { mutableStateOf<String?>(null) }
     var showSortDialog by remember { mutableStateOf(false) }
-    var searchExpanded by remember { mutableStateOf(false) }
 
     val previewActive = supportsLivePreview && previewChannel != null
     val previewHeight = LivePreviewPolicy.computePreviewHeightDp(
@@ -176,342 +170,7 @@ fun LiveTvScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(PeachyColors.ObsidianBg)
-            .padding(horizontal = 16.dp, vertical = if (previewActive) 8.dp else 12.dp)
-    ) {
-        // Top Tablet & TV Live Channel Mini Preview Panel
-        AnimatedVisibility(
-            visible = previewActive,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
-            previewChannel?.let { previewCh ->
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    LiveChannelPreviewPanel(
-                        channel = previewCh,
-                        nowNext = previewNowNext ?: nowNextMap[previewCh.id],
-                        isBuffering = previewIsBuffering,
-                        isMuted = previewIsMuted,
-                        errorText = previewErrorText,
-                        panelHeight = previewHeight,
-                        onAttachPlayerView = onAttachPreviewView,
-                        onDetachPlayerView = onDetachPreviewView,
-                        onOpenFullscreen = { onOpenFullscreenFromPreview(previewCh) },
-                        onToggleMute = onTogglePreviewMute,
-                        onToggleFavorite = { onToggleFavorite(previewCh) },
-                        onOpenCatchup = { onOpenCatchup(previewCh) },
-                        onRetry = onRetryPreview,
-                        onClose = onClosePreview
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-            }
-        }
-
-        if (previewActive) {
-            // Compact single-row toolbar so 4-5 guide rows stay visible beneath the mini preview on TVs & tablets
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(categories) { category ->
-                        val isSelected = selectedCategory == category
-                        val isFavoritesCat = category == "Favorites"
-                        val isRecentCat = category == "Recently Watched"
-                        val isCatchupCat = category == "Catch-Up"
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onCategorySelect(category) },
-                            label = { Text(category) },
-                            leadingIcon = when {
-                                isFavoritesCat -> {
-                                    {
-                                        Icon(
-                                            imageVector = if (isSelected) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                            contentDescription = null,
-                                            tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.AmberStar,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                                isRecentCat -> {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Filled.History,
-                                            contentDescription = null,
-                                            tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                                isCatchupCat -> {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Filled.Replay,
-                                            contentDescription = null,
-                                            tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                                else -> null
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = PeachyColors.SurfaceDark,
-                                labelColor = PeachyColors.TextSecondary,
-                                selectedContainerColor = PeachyColors.PeachPrimary,
-                                selectedLabelColor = PeachyColors.OnPrimary
-                            ),
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = { searchExpanded = !searchExpanded },
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = "Toggle search",
-                        tint = if (searchExpanded || searchQuery.isNotEmpty()) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
-                    )
-                }
-                FilterChip(
-                    selected = isGridMode,
-                    onClick = { onSetLiveViewMode(if (isGridMode) "CARDS" else "GRID") },
-                    label = { Text("Grid") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.GridView,
-                            contentDescription = "Toggle EPG Grid View",
-                            modifier = Modifier.size(15.dp)
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = PeachyColors.SurfaceDark,
-                        labelColor = PeachyColors.TextSecondary,
-                        selectedContainerColor = PeachyColors.PeachPrimary.copy(alpha = 0.22f),
-                        selectedLabelColor = PeachyColors.PeachSoft,
-                        selectedLeadingIconColor = PeachyColors.PeachPrimary
-                    ),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
-                )
-                IconButton(
-                    onClick = { showSortDialog = true },
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Sort,
-                        contentDescription = "Sort channels",
-                        tint = if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
-                    )
-                }
-                IconButton(
-                    onClick = onManageCategories,
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.VisibilityOff,
-                        contentDescription = "Hide categories",
-                        tint = if (hiddenCategoryCount > 0) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
-                    )
-                }
-            }
-
-            if (searchExpanded || searchQuery.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchChange,
-                    placeholder = { Text("Search channels or groups...", color = PeachyColors.TextSecondary) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = PeachyColors.PeachPrimary) },
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            if (searchQuery.isNotEmpty()) onSearchChange("") else searchExpanded = false
-                        }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear", tint = PeachyColors.TextSecondary)
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PeachyColors.PeachPrimary,
-                        unfocusedBorderColor = PeachyColors.BorderSubtle,
-                        focusedContainerColor = PeachyColors.SurfaceDark,
-                        unfocusedContainerColor = PeachyColors.SurfaceDark
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = "Live TV",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = PeachyColors.TextPrimary
-                    )
-                    val subtitleParts = buildList {
-                        add("$totalCount channels")
-                        if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) add("Sorted: ${sortOrder.shortLabel}")
-                        if (hiddenCategoryCount > 0) add("$hiddenCategoryCount hidden")
-                    }.joinToString(" • ")
-                    Text(
-                        text = subtitleParts,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PeachyColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    FilterChip(
-                        selected = isGridMode,
-                        onClick = { onSetLiveViewMode(if (isGridMode) "CARDS" else "GRID") },
-                        label = { Text("EPG Grid") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.GridView,
-                                contentDescription = "Toggle EPG Grid View",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = PeachyColors.SurfaceDark,
-                            labelColor = PeachyColors.TextSecondary,
-                            selectedContainerColor = PeachyColors.PeachPrimary.copy(alpha = 0.22f),
-                            selectedLabelColor = PeachyColors.PeachSoft,
-                            selectedLeadingIconColor = PeachyColors.PeachPrimary
-                        ),
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
-                    )
-                    IconButton(
-                        onClick = { showSortDialog = true },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Sort,
-                            contentDescription = "Sort channels",
-                            tint = if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
-                        )
-                    }
-                    IconButton(
-                        onClick = onManageCategories,
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.VisibilityOff,
-                            contentDescription = "Hide categories",
-                            tint = if (hiddenCategoryCount > 0) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Search channels or groups...", color = PeachyColors.TextSecondary) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = PeachyColors.PeachPrimary) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear", tint = PeachyColors.TextSecondary)
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = PeachyColors.PeachPrimary,
-                    unfocusedBorderColor = PeachyColors.BorderSubtle,
-                    focusedContainerColor = PeachyColors.SurfaceDark,
-                    unfocusedContainerColor = PeachyColors.SurfaceDark
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 2.dp)
-            ) {
-                items(categories) { category ->
-                    val isSelected = selectedCategory == category
-                    val isFavoritesCat = category == "Favorites"
-                    val isRecentCat = category == "Recently Watched"
-                    val isCatchupCat = category == "Catch-Up"
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onCategorySelect(category) },
-                        label = { Text(category) },
-                        leadingIcon = when {
-                            isFavoritesCat -> {
-                                {
-                                    Icon(
-                                        imageVector = if (isSelected) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                        contentDescription = null,
-                                        tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.AmberStar,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                            isRecentCat -> {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Filled.History,
-                                        contentDescription = null,
-                                        tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                            isCatchupCat -> {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Filled.Replay,
-                                        contentDescription = null,
-                                        tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                            else -> null
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = PeachyColors.SurfaceDark,
-                            labelColor = PeachyColors.TextSecondary,
-                            selectedContainerColor = PeachyColors.PeachPrimary,
-                            selectedLabelColor = PeachyColors.OnPrimary
-                        ),
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-
+    val guideContent: @Composable () -> Unit = {
         if (channels.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -539,10 +198,14 @@ fun LiveTvScreen(
                     )
                     Text(
                         text = when (selectedCategory) {
-                            "Favorites" -> "Tap the star on any channel to pin it here."
+                            "Favorites" -> if (isTv) {
+                                "Hold OK on any channel or program to add it to Favorites."
+                            } else {
+                                "Tap the star or press and hold a channel to pin it here."
+                            }
                             "Recently Watched" -> "Channels you watch in Live TV or Sports will appear here."
-                            "Catch-Up" -> "Try clearing your search or switching to All channels."
-                            else -> "Try another category or search term."
+                            "Catch-Up" -> "Try switching to All channels or another category."
+                            else -> "Try selecting another category."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = PeachyColors.TextSecondary
@@ -576,6 +239,8 @@ fun LiveTvScreen(
                 onOpenCatchup = onOpenCatchup,
                 onToggleFavorite = onToggleFavorite,
                 onChannelLongClick = { ch -> longPressedChannel = ch },
+                onHideCategory = onHideCategory,
+                isTv = isTv,
                 supportsLivePreview = supportsLivePreview,
                 activePreviewChannelId = if (previewActive) previewChannel?.id else null,
                 modifier = Modifier.fillMaxSize()
@@ -592,6 +257,7 @@ fun LiveTvScreen(
                     ChannelCard(
                         channel = channel,
                         nowNext = nowNextMap[channel.id],
+                        isTv = isTv,
                         isPreviewing = previewActive && previewChannel?.id == channel.id,
                         onClick = { handleChannelTap(channel) },
                         onLongClick = { longPressedChannel = channel },
@@ -621,6 +287,463 @@ fun LiveTvScreen(
         }
     }
 
+    if (isTv) {
+        // Android TV Layout: Vertical categories sidebar on the LEFT of the EPG for fast D-pad surfing.
+        Row(
+            modifier = modifier
+                .fillMaxSize()
+                .background(PeachyColors.ObsidianBg)
+        ) {
+            Surface(
+                color = PeachyColors.SurfaceDark,
+                modifier = Modifier
+                    .width(192.dp)
+                    .fillMaxHeight()
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(categories, key = { it }) { category ->
+                            val isSelected = selectedCategory == category
+                            val isFavoritesCat = category == "Favorites"
+                            val isRecentCat = category == "Recently Watched"
+                            val isCatchupCat = category == "Catch-Up"
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) PeachyColors.PeachPrimary else PeachyColors.SurfaceElevated.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                    .peachyClickable(
+                                        onClick = { onCategorySelect(category) },
+                                        onLongClick = { longPressedCategory = category }
+                                    )
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                                ) {
+                                    when {
+                                        isFavoritesCat -> Icon(
+                                            imageVector = if (isSelected) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = null,
+                                            tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.AmberStar,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        isRecentCat -> Icon(
+                                            imageVector = Icons.Filled.History,
+                                            contentDescription = null,
+                                            tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        isCatchupCat -> Icon(
+                                            imageVector = Icons.Filled.Replay,
+                                            contentDescription = null,
+                                            tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = category,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) PeachyColors.OnPrimary else PeachyColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = PeachyColors.BorderSubtle)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = PeachyColors.SurfaceElevated,
+                            modifier = Modifier
+                                .weight(1f)
+                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                .peachyClickable(onClick = { showSortDialog = true })
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = "Sort channels",
+                                    tint = if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) PeachyColors.PeachPrimary else PeachyColors.TextSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Sort",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PeachyColors.TextPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = PeachyColors.SurfaceElevated,
+                            modifier = Modifier
+                                .weight(1f)
+                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                .peachyClickable(onClick = onManageCategories)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.VisibilityOff,
+                                    contentDescription = "Hide categories",
+                                    tint = if (hiddenCategoryCount > 0) PeachyColors.PeachPrimary else PeachyColors.TextSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Hide",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (hiddenCategoryCount > 0) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalDivider(color = PeachyColors.BorderSubtle)
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = previewActive,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    previewChannel?.let { previewCh ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            LiveChannelPreviewPanel(
+                                channel = previewCh,
+                                nowNext = previewNowNext ?: nowNextMap[previewCh.id],
+                                isBuffering = previewIsBuffering,
+                                isMuted = previewIsMuted,
+                                errorText = previewErrorText,
+                                panelHeight = previewHeight,
+                                isTv = true,
+                                onAttachPlayerView = onAttachPreviewView,
+                                onDetachPlayerView = onDetachPreviewView,
+                                onOpenFullscreen = { onOpenFullscreenFromPreview(previewCh) },
+                                onToggleMute = onTogglePreviewMute,
+                                onToggleFavorite = { onToggleFavorite(previewCh) },
+                                onOpenCatchup = { onOpenCatchup(previewCh) },
+                                onRetry = onRetryPreview,
+                                onClose = onClosePreview
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    }
+                }
+
+                if (!previewActive) {
+                    // Non-focusable single-line status strip (zero D-pad stops above the guide)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp, start = 2.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val subtitleParts = buildList {
+                            add(selectedCategory)
+                            add("$totalCount channels")
+                            if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) add("Sorted: ${sortOrder.shortLabel}")
+                            if (hiddenCategoryCount > 0) add("$hiddenCategoryCount hidden")
+                        }.joinToString(" • ")
+                        Text(
+                            text = subtitleParts,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PeachyColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Hold OK for options",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PeachyColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                guideContent()
+            }
+        }
+    } else {
+        // Phone & Tablet Layout: top horizontal category chips (simplified — no search bar or grid toggle chip).
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(PeachyColors.ObsidianBg)
+                .padding(horizontal = 16.dp, vertical = if (previewActive) 8.dp else 12.dp)
+        ) {
+            AnimatedVisibility(
+                visible = previewActive,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                previewChannel?.let { previewCh ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        LiveChannelPreviewPanel(
+                            channel = previewCh,
+                            nowNext = previewNowNext ?: nowNextMap[previewCh.id],
+                            isBuffering = previewIsBuffering,
+                            isMuted = previewIsMuted,
+                            errorText = previewErrorText,
+                            panelHeight = previewHeight,
+                            isTv = false,
+                            onAttachPlayerView = onAttachPreviewView,
+                            onDetachPlayerView = onDetachPreviewView,
+                            onOpenFullscreen = { onOpenFullscreenFromPreview(previewCh) },
+                            onToggleMute = onTogglePreviewMute,
+                            onToggleFavorite = { onToggleFavorite(previewCh) },
+                            onOpenCatchup = { onOpenCatchup(previewCh) },
+                            onRetry = onRetryPreview,
+                            onClose = onClosePreview
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                }
+            }
+
+            if (previewActive) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(categories) { category ->
+                            val isSelected = selectedCategory == category
+                            val isFavoritesCat = category == "Favorites"
+                            val isRecentCat = category == "Recently Watched"
+                            val isCatchupCat = category == "Catch-Up"
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onCategorySelect(category) },
+                                label = { Text(category) },
+                                leadingIcon = when {
+                                    isFavoritesCat -> {
+                                        {
+                                            Icon(
+                                                imageVector = if (isSelected) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                                contentDescription = null,
+                                                tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.AmberStar,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                    isRecentCat -> {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Filled.History,
+                                                contentDescription = null,
+                                                tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                    isCatchupCat -> {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Filled.Replay,
+                                                contentDescription = null,
+                                                tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                    else -> null
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = PeachyColors.SurfaceDark,
+                                    labelColor = PeachyColors.TextSecondary,
+                                    selectedContainerColor = PeachyColors.PeachPrimary,
+                                    selectedLabelColor = PeachyColors.OnPrimary
+                                ),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { showSortDialog = true },
+                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Sort,
+                            contentDescription = "Sort channels",
+                            tint = if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                        )
+                    }
+                    IconButton(
+                        onClick = onManageCategories,
+                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.VisibilityOff,
+                            contentDescription = "Hide categories",
+                            tint = if (hiddenCategoryCount > 0) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Live TV",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = PeachyColors.TextPrimary
+                        )
+                        val subtitleParts = buildList {
+                            add("$totalCount channels")
+                            if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) add("Sorted: ${sortOrder.shortLabel}")
+                            if (hiddenCategoryCount > 0) add("$hiddenCategoryCount hidden")
+                        }.joinToString(" • ")
+                        Text(
+                            text = subtitleParts,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PeachyColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(
+                            onClick = { showSortDialog = true },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Sort,
+                                contentDescription = "Sort channels",
+                                tint = if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                            )
+                        }
+                        IconButton(
+                            onClick = onManageCategories,
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.VisibilityOff,
+                                contentDescription = "Hide categories",
+                                tint = if (hiddenCategoryCount > 0) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp)
+                ) {
+                    items(categories) { category ->
+                        val isSelected = selectedCategory == category
+                        val isFavoritesCat = category == "Favorites"
+                        val isRecentCat = category == "Recently Watched"
+                        val isCatchupCat = category == "Catch-Up"
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onCategorySelect(category) },
+                            label = { Text(category) },
+                            leadingIcon = when {
+                                isFavoritesCat -> {
+                                    {
+                                        Icon(
+                                            imageVector = if (isSelected) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = null,
+                                            tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.AmberStar,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                isRecentCat -> {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Filled.History,
+                                            contentDescription = null,
+                                            tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                isCatchupCat -> {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Filled.Replay,
+                                            contentDescription = null,
+                                            tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                else -> null
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = PeachyColors.SurfaceDark,
+                                labelColor = PeachyColors.TextSecondary,
+                                selectedContainerColor = PeachyColors.PeachPrimary,
+                                selectedLabelColor = PeachyColors.OnPrimary
+                            ),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            guideContent()
+        }
+    }
+
     if (showSortDialog) {
         SortOrderDialog(
             title = "Sort Live Channels",
@@ -631,13 +754,29 @@ fun LiveTvScreen(
         )
     }
 
+    longPressedCategory?.let { category ->
+        val canHide = category !in SMART_LIVE_CATEGORIES && onHideCategory != null
+        LiveCategoryQuickActionsDialog(
+            category = category,
+            canHide = canHide,
+            onHideCategory = { cat -> onHideCategory?.invoke(cat) },
+            onManageCategories = onManageCategories,
+            onOpenSort = { showSortDialog = true },
+            onDismiss = { longPressedCategory = null }
+        )
+    }
+
     longPressedChannel?.let { channel ->
         ChannelQuickActionsDialog(
             channel = channel,
             onToggleFavorite = { onToggleFavorite(channel) },
             onWatchLive = { openFullscreenDirect(channel) },
+            onPreviewChannel = if (supportsLivePreview && previewChannel?.id != channel.id) {
+                { onStartPreview(channel) }
+            } else null,
             onOpenCatchup = if (channel.catchupDays > 0) ({ onOpenCatchup(channel) }) else null,
             onHideCategory = onHideCategory,
+            onJumpToNow = if (isGridMode && epgGridShiftHours != 0) onJumpEpgGridToNow else null,
             onDismiss = { longPressedChannel = null }
         )
     }
@@ -659,18 +798,17 @@ fun LiveTvScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChannelCard(
     channel: ChannelEntity,
     nowNext: ChannelNowNext?,
+    isTv: Boolean = false,
     isPreviewing: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onOpenCatchup: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
     val currentProg = nowNext?.current
     val nextProg = nowNext?.next
@@ -691,12 +829,9 @@ private fun ChannelCard(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(16.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = onLongClick
             )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -762,12 +897,25 @@ private fun ChannelCard(
                     )
                 }
 
-                IconButton(onClick = onToggleFavorite) {
-                    Icon(
-                        imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        contentDescription = "Favorite",
-                        tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary
-                    )
+                if (isTv) {
+                    Box(
+                        modifier = Modifier.padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = if (channel.isFavorite) "Favorite" else null,
+                            tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary.copy(alpha = 0.5f)
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(
+                            imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = "Favorite",
+                            tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary
+                        )
+                    }
                 }
             }
 
@@ -876,7 +1024,7 @@ private fun ChannelCard(
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Previewing • Tap again for fullscreen",
+                                    text = if (isTv) "Previewing • Press OK again" else "Previewing • Tap again for fullscreen",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = PeachyColors.PeachSoft,
                                     fontWeight = FontWeight.SemiBold,
@@ -891,9 +1039,13 @@ private fun ChannelCard(
                             color = PeachyColors.PeachPrimary.copy(alpha = 0.16f),
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, PeachyColors.PeachPrimary.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                .clickable(onClick = onOpenCatchup)
+                            modifier = if (isTv) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onOpenCatchup)
+                            }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

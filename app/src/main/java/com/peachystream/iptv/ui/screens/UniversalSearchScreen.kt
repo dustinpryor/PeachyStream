@@ -1,11 +1,10 @@
 package com.peachystream.iptv.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import com.peachystream.iptv.ui.components.peachyClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -626,7 +625,6 @@ private fun SearchSectionHeader(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UniversalSportsResultCard(
     item: SportGameWithChannels,
@@ -646,14 +644,11 @@ private fun UniversalSportsResultCard(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(16.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = {
                     if (primary != null) onWatchPrimary(primary.channel) else onOpenChannelPicker()
                 },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = { onLongClick() }
             )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -775,7 +770,6 @@ private fun UniversalSportsResultCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UniversalLiveChannelCard(
     hit: LiveChannelSearchHit,
@@ -791,12 +785,9 @@ private fun UniversalLiveChannelCard(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = { onLongClick() }
             )
     ) {
         Row(
@@ -873,7 +864,6 @@ private fun UniversalLiveChannelCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UniversalVodPosterCard(
     item: VodItemEntity,
@@ -887,12 +877,9 @@ private fun UniversalVodPosterCard(
         modifier = Modifier
             .width(122.dp)
             .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = { onLongClick() }
             )
     ) {
         Column {
@@ -962,7 +949,6 @@ private fun UniversalVodPosterCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UniversalVodListRow(
     item: VodItemEntity,
@@ -976,12 +962,9 @@ private fun UniversalVodListRow(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = { onLongClick() }
             )
     ) {
         Row(

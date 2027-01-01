@@ -17,6 +17,12 @@ object LivePreviewPolicy {
         return isTv || smallestScreenWidthDp >= TABLET_MIN_SMALLEST_WIDTH_DP
     }
 
+    /**
+     * Defaults Android TV devices to the scrollable timeline EPG grid while keeping phones
+     * and tablets on channel cards unless overridden in settings.
+     */
+    fun defaultLiveViewMode(isTv: Boolean): String = if (isTv) "GRID" else "CARDS"
+
     fun resolveChannelTap(
         supportsPreview: Boolean,
         currentPreviewChannelId: Long?,

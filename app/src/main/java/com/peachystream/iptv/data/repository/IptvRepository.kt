@@ -21,12 +21,14 @@ import com.peachystream.iptv.data.parser.ParsedM3uPlaylist
 import com.peachystream.iptv.data.parser.ParsedM3uSeriesEpisode
 import com.peachystream.iptv.data.parser.XmltvParser
 import com.peachystream.iptv.data.remote.XtreamApiClient
+import com.peachystream.iptv.ui.ChannelNowNext
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -290,14 +292,68 @@ class IptvRepository(
         result
     }
 
-    suspend fun getChannelsForPlayer(profileId: Long, groupTitle: String?): List<ChannelEntity> =
-        withContext(Dispatchers.IO) {
-            if (!groupTitle.isNullOrBlank()) {
-                val byGroup = channelDao.getChannelsForGroupSnapshot(profileId, groupTitle, limit = 300)
-                if (byGroup.isNotEmpty()) return@withContext byGroup
+    suspend fun getChannelsForPlayer(
+        profileId: Long,
+        categoryName: String?,
+        fallbackGroupTitle: String?,
+        currentChannelId: Long = -1L,
+        hideAdult: Boolean = false,
+        sortOrder: String = "CHANNEL_NUMBER"
+    ): Pair<String, List<ChannelEntity>> = withContext(Dispatchers.IO) {
+        if (!categoryName.isNullOrBlank()) {
+            val byCategory = channelDao.observeChannelsFiltered(
+                profileId = profileId,
+                category = categoryName,
+                query = "",
+                favoritesOnly = false,
+                hideAdult = hideAdult,
+                sortOrder = sortOrder,
+                limit = 300
+            ).first()
+            if (byCategory.isNotEmpty() && (currentChannelId <= 0L || byCategory.any { it.id == currentChannelId })) {
+                return@withContext categoryName to byCategory
             }
-            channelDao.getChannelsPageSnapshot(profileId, limit = 300)
         }
+        if (!fallbackGroupTitle.isNullOrBlank()) {
+            val byGroup = channelDao.getChannelsForGroupSnapshot(profileId, fallbackGroupTitle, limit = 300)
+            if (byGroup.isNotEmpty()) return@withContext fallbackGroupTitle to byGroup
+        }
+        "All" to channelDao.getChannelsPageSnapshot(profileId, limit = 300)
+    }
+
+    suspend fun getLastPlayedChannel(profileId: Long, excludeChannelId: Long): ChannelEntity? =
+        withContext(Dispatchers.IO) {
+            channelDao.getRecentlyWatchedSnapshot(profileId, limit = 10)
+                .firstOrNull { it.id != excludeChannelId }
+        }
+
+    suspend fun getChannelNowNextSnapshot(
+        profileId: Long,
+        channels: List<ChannelEntity>,
+        nowMs: Long = System.currentTimeMillis()
+    ): Map<Long, ChannelNowNext> = withContext(Dispatchers.IO) {
+        if (channels.isEmpty()) return@withContext emptyMap()
+        val tvgIds = channels.mapNotNull { it.tvgId.takeIf { id -> id.isNotBlank() } }.distinct()
+        if (tvgIds.isEmpty()) return@withContext emptyMap()
+
+        val progs = getProgramsForTvgIds(
+            profileId = profileId,
+            tvgIds = tvgIds,
+            windowStartMs = nowMs - 3600_000L,
+            windowEndMs = nowMs + 6L * 3600_000L
+        )
+        val byTvg = progs.groupBy { it.channelTvgId.lowercase() }
+        buildMap(channels.size) {
+            for (ch in channels) {
+                val list = byTvg[ch.tvgId.lowercase()] ?: continue
+                val current = list.firstOrNull { nowMs in it.startTimeMs..it.endTimeMs }
+                val next = list.firstOrNull { it.startTimeMs > nowMs }
+                if (current != null || next != null) {
+                    put(ch.id, ChannelNowNext(current, next))
+                }
+            }
+        }
+    }
 
     suspend fun getChannelById(channelId: Long): ChannelEntity? =
         channelDao.getChannelById(channelId)

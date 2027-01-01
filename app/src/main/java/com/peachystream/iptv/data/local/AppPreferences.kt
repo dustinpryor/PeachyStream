@@ -1,15 +1,26 @@
 package com.peachystream.iptv.data.local
 
+import android.app.UiModeManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.peachystream.iptv.player.LivePreviewPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.security.MessageDigest
+
+fun isAndroidTv(context: Context): Boolean {
+    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+    val hasLeanback = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    return isTvMode || hasLeanback
+}
 
 private val Context.settingsDataStore by preferencesDataStore(name = "peachystream_settings")
 
@@ -40,6 +51,8 @@ data class SportsHubPreferences(
 )
 
 class AppPreferences(private val context: Context) {
+
+    val defaultLiveViewMode: String = LivePreviewPolicy.defaultLiveViewMode(isAndroidTv(context))
 
     private object Keys {
         val AUTO_PIP = booleanPreferencesKey("auto_pip_enabled")
@@ -76,7 +89,7 @@ class AppPreferences(private val context: Context) {
             autoSyncPlaylistIntervalHours = (prefs[Keys.AUTO_SYNC_PLAYLIST_HOURS] ?: 24).coerceAtLeast(1),
             autoSyncEpgEnabled = prefs[Keys.AUTO_SYNC_EPG_ENABLED] ?: false,
             autoSyncEpgIntervalHours = (prefs[Keys.AUTO_SYNC_EPG_HOURS] ?: 12).coerceAtLeast(1),
-            liveViewMode = prefs[Keys.LIVE_VIEW_MODE] ?: "CARDS",
+            liveViewMode = prefs[Keys.LIVE_VIEW_MODE] ?: defaultLiveViewMode,
             skipDbEnabled = prefs[Keys.SKIP_DB_ENABLED] ?: true,
             autoSkipSegments = prefs[Keys.AUTO_SKIP_SEGMENTS] ?: false,
             autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT_EPISODE] ?: true,

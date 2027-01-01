@@ -1,0 +1,197 @@
+package com.peachystream.iptv.ui.components
+
+import android.view.KeyEvent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Pure key-code classification helpers for Android TV remotes and gamepads.
+ * Kept free of non-constant Android runtime calls so JVM unit tests can exercise them directly.
+ */
+object TvRemoteKeyPolicy {
+    const val KEYCODE_DPAD_CENTER = 23
+    const val KEYCODE_ENTER = 66
+    const val KEYCODE_NUMPAD_ENTER = 160
+    const val KEYCODE_BUTTON_A = 96
+    const val KEYCODE_MENU = 82
+
+    fun isSelectKeyCode(keyCode: Int): Boolean =
+        keyCode == KEYCODE_DPAD_CENTER ||
+            keyCode == KEYCODE_ENTER ||
+            keyCode == KEYCODE_NUMPAD_ENTER ||
+            keyCode == KEYCODE_BUTTON_A
+
+    fun isContextMenuKeyCode(keyCode: Int): Boolean = keyCode == KEYCODE_MENU
+}
+
+private class RemoteHoldState {
+    var keyDownActive: Boolean = false
+    var longPressTriggered: Boolean = false
+    var holdJob: Job? = null
+    var activePress: PressInteraction.Press? = null
+
+    fun cancelHold(interactionSource: MutableInteractionSource, scope: CoroutineScope) {
+        holdJob?.cancel()
+        holdJob = null
+        val press = activePress
+        if (press != null) {
+            activePress = null
+            scope.launch { interactionSource.emit(PressInteraction.Cancel(press)) }
+        }
+        keyDownActive = false
+        longPressTriggered = false
+    }
+
+    fun releasePress(interactionSource: MutableInteractionSource, scope: CoroutineScope) {
+        holdJob?.cancel()
+        holdJob = null
+        val press = activePress
+        if (press != null) {
+            activePress = null
+            scope.launch { interactionSource.emit(PressInteraction.Release(press)) }
+        }
+    }
+}
+
+/**
+ * Unified click + long-press modifier for both touchscreens and Android TV remotes.
+ *
+ * Compose Foundation 1.7.6's `combinedClickable` only triggers `onClick` on remote Select/Enter
+ * key-up and ignores long-holds of the Select button. This modifier intercepts Select key-down
+ * / key-up in `onPreviewKeyEvent` so holding Select (or pressing the Menu key) triggers
+ * [onLongClick] with the same behavior as touch-and-hold on phones and tablets.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.peachyClickable(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val longPressTimeoutMs = LocalViewConfiguration.current.longPressTimeoutMillis.coerceIn(400L, 650L)
+    val latestOnClick by rememberUpdatedState(onClick)
+    val latestOnLongClick by rememberUpdatedState(onLongClick)
+    val interactionSource = remember { MutableInteractionSource() }
+    val holdState = remember { RemoteHoldState() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            holdState.cancelHold(interactionSource, scope)
+        }
+    }
+
+    this
+        .onFocusChanged { focusState ->
+            if (!focusState.isFocused) {
+                holdState.cancelHold(interactionSource, scope)
+            }
+        }
+        .onPreviewKeyEvent { keyEvent ->
+            if (!enabled) return@onPreviewKeyEvent false
+            val native = keyEvent.nativeKeyEvent
+            val keyCode = native.keyCode
+
+            val longClickHandler = latestOnLongClick
+            if (longClickHandler != null &&
+                TvRemoteKeyPolicy.isContextMenuKeyCode(keyCode) &&
+                keyEvent.type == KeyEventType.KeyDown &&
+                native.repeatCount == 0
+            ) {
+                holdState.cancelHold(interactionSource, scope)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                longClickHandler()
+                return@onPreviewKeyEvent true
+            }
+
+            if (!TvRemoteKeyPolicy.isSelectKeyCode(keyCode)) {
+                return@onPreviewKeyEvent false
+            }
+
+            when (keyEvent.type) {
+                KeyEventType.KeyDown -> {
+                    if (native.repeatCount == 0) {
+                        holdState.cancelHold(interactionSource, scope)
+                        holdState.keyDownActive = true
+                        holdState.longPressTriggered = false
+                        val press = PressInteraction.Press(Offset.Zero)
+                        holdState.activePress = press
+                        scope.launch { interactionSource.emit(press) }
+                        if (longClickHandler != null) {
+                            holdState.holdJob = scope.launch {
+                                delay(longPressTimeoutMs)
+                                if (holdState.keyDownActive && !holdState.longPressTriggered) {
+                                    holdState.longPressTriggered = true
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    longClickHandler()
+                                }
+                            }
+                        }
+                    } else if (longClickHandler != null &&
+                        (native.flags and KeyEvent.FLAG_LONG_PRESS) != 0 &&
+                        holdState.keyDownActive &&
+                        !holdState.longPressTriggered
+                    ) {
+                        holdState.holdJob?.cancel()
+                        holdState.holdJob = null
+                        holdState.longPressTriggered = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        longClickHandler()
+                    }
+                    true
+                }
+
+                KeyEventType.KeyUp -> {
+                    // Never swallow an orphan KeyUp from another element (e.g. right after a dialog opens).
+                    if (!holdState.keyDownActive) {
+                        return@onPreviewKeyEvent false
+                    }
+                    val didLong = holdState.longPressTriggered
+                    val canceled = (native.flags and KeyEvent.FLAG_CANCELED) != 0
+                    holdState.releasePress(interactionSource, scope)
+                    holdState.keyDownActive = false
+                    holdState.longPressTriggered = false
+                    if (!didLong && !canceled) {
+                        latestOnClick()
+                    }
+                    true
+                }
+
+                else -> false
+            }
+        }
+        .combinedClickable(
+            enabled = enabled,
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            onClick = { latestOnClick() },
+            onLongClick = latestOnLongClick?.let { cb ->
+                {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    cb()
+                }
+            }
+        )
+}

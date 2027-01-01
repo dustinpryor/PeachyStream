@@ -1,14 +1,13 @@
 package com.peachystream.iptv.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import com.peachystream.iptv.ui.components.peachyClickable
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -521,7 +520,7 @@ fun SportsHubScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SportGameCard(
     item: SportGameWithChannels,
@@ -531,7 +530,6 @@ private fun SportGameCard(
     onOpenChannelPicker: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
     val game = item.game
     val primary = item.primaryChannel
     val isLive = game.status == GameStatus.LIVE
@@ -543,14 +541,11 @@ private fun SportGameCard(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(18.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = {
                     if (primary != null) onWatchPrimary(primary.channel) else onOpenChannelPicker()
                 },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = onLongClick
             )
     ) {
         Column(

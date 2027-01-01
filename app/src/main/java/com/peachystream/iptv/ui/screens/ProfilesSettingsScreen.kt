@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -131,6 +133,7 @@ fun ProfilesSettingsScreen(
     onSetAutoPip: (Boolean) -> Unit,
     onSetResizeMode: (Int) -> Unit,
     onSetHardwareDecoder: (Boolean) -> Unit,
+    onSetLiveViewMode: (String) -> Unit = {},
     onSetSkipDbEnabled: (Boolean) -> Unit = {},
     onSetAutoSkipSegments: (Boolean) -> Unit = {},
     onSetAutoPlayNextEpisode: (Boolean) -> Unit = {},
@@ -844,11 +847,11 @@ fun ProfilesSettingsScreen(
             }
         }
 
-        // Player Preferences
+        // Live TV & Player Preferences
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Player Preferences",
+                text = "Live TV & Player Preferences",
                 style = MaterialTheme.typography.titleMedium,
                 color = PeachyColors.TextPrimary
             )
@@ -861,6 +864,59 @@ fun ProfilesSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Live TV Guide Layout", color = PeachyColors.TextPrimary)
+                        Text(
+                            "Choose the scrollable timeline EPG grid (default on TV) or channel cards.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PeachyColors.TextSecondary
+                        )
+                        val isGridMode = playerSettings.liveViewMode.equals("GRID", ignoreCase = true)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = isGridMode,
+                                onClick = { onSetLiveViewMode("GRID") },
+                                label = { Text("EPG Grid") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.GridView,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PeachyColors.PeachPrimary,
+                                    selectedLabelColor = PeachyColors.OnPrimary,
+                                    selectedLeadingIconColor = PeachyColors.OnPrimary
+                                ),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                            )
+                            FilterChip(
+                                selected = !isGridMode,
+                                onClick = { onSetLiveViewMode("CARDS") },
+                                label = { Text("Channel Cards") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.ViewAgenda,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PeachyColors.PeachPrimary,
+                                    selectedLabelColor = PeachyColors.OnPrimary,
+                                    selectedLeadingIconColor = PeachyColors.OnPrimary
+                                ),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = PeachyColors.BorderSubtle)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

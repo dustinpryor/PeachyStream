@@ -1,9 +1,5 @@
 package com.peachystream.iptv
 
-import android.app.UiModeManager
-import android.content.Context
-import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -28,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LiveTv
@@ -77,6 +74,7 @@ import com.peachystream.iptv.data.local.CategoryScope
 import com.peachystream.iptv.data.local.LiveSortOrder
 import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
+import com.peachystream.iptv.data.local.isAndroidTv
 import com.peachystream.iptv.player.LivePreviewPolicy
 import com.peachystream.iptv.player.PlayerActivity
 import com.peachystream.iptv.ui.MainDestination
@@ -94,6 +92,7 @@ import com.peachystream.iptv.ui.screens.VodScreen
 import com.peachystream.iptv.ui.theme.AppThemePreset
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.PeachyStreamTheme
+import com.peachystream.iptv.ui.theme.tvFocusHighlight
 
 class MainActivity : ComponentActivity() {
 
@@ -408,6 +407,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 catchupChannel = catchupChannel,
                 catchupPrograms = catchupPrograms,
                 isLoadingCatchup = isLoadingCatchup,
+                isTv = isTv,
                 supportsLivePreview = supportsLivePreview,
                 previewChannel = previewChannel,
                 previewNowNext = previewNowNext,
@@ -423,7 +423,12 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onOpenFullscreenFromPreview = { ch ->
                     val handoffReady = viewModel.livePreviewManager.beginHandoffToFullscreen(ch)
                     context.startActivity(
-                        PlayerActivity.createLiveIntent(context, ch, reuseLivePreview = handoffReady)
+                        PlayerActivity.createLiveIntent(
+                            context = context,
+                            channel = ch,
+                            reuseLivePreview = handoffReady,
+                            categoryName = liveFilter.category
+                        )
                     )
                     if (handoffReady &&
                         context is ComponentActivity &&
@@ -433,17 +438,21 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                         context.overridePendingTransition(0, 0)
                     }
                 },
-                onSetLiveViewMode = { viewModel.setLiveViewMode(it) },
                 onShiftEpgGridTimeline = { viewModel.shiftEpgGridTimeline(it) },
                 onJumpEpgGridToNow = { viewModel.jumpEpgGridToNow() },
-                onSearchChange = { viewModel.updateLiveFilter(query = it) },
                 onCategorySelect = { viewModel.updateLiveFilter(category = it) },
                 onToggleFavoritesOnly = { viewModel.updateLiveFilter(favoritesOnly = it) },
                 onManageCategories = { manageCategoriesScope = CategoryScope.LIVE },
                 onHideCategory = { cat -> viewModel.setCategoryHidden(CategoryScope.LIVE, cat, true) },
                 onLoadMore = { viewModel.loadMoreLiveChannels() },
                 onChannelClick = { ch ->
-                    context.startActivity(PlayerActivity.createLiveIntent(context, ch))
+                    context.startActivity(
+                        PlayerActivity.createLiveIntent(
+                            context = context,
+                            channel = ch,
+                            categoryName = liveFilter.category
+                        )
+                    )
                 },
                 onOpenCatchup = { ch -> viewModel.openCatchupForChannel(ch) },
                 onDismissCatchup = { viewModel.dismissCatchup() },
@@ -521,7 +530,6 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                     navigateTo(MainDestination.SEARCH)
                 },
                 onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
-                onSearchChange = { viewModel.updateMoviesFilter(query = it) },
                 onCategorySelect = { viewModel.updateMoviesFilter(category = it) },
                 onToggleFavoritesOnly = { viewModel.updateMoviesFilter(favoritesOnly = it) },
                 onManageCategories = { manageCategoriesScope = CategoryScope.MOVIE },
@@ -567,7 +575,6 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                     navigateTo(MainDestination.SEARCH)
                 },
                 onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
-                onSearchChange = { viewModel.updateShowsFilter(query = it) },
                 onCategorySelect = { viewModel.updateShowsFilter(category = it) },
                 onToggleFavoritesOnly = { viewModel.updateShowsFilter(favoritesOnly = it) },
                 onManageCategories = { manageCategoriesScope = CategoryScope.SERIES },
@@ -667,6 +674,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onSetAutoPip = { viewModel.setAutoPip(it) },
                 onSetResizeMode = { viewModel.setResizeMode(it) },
                 onSetHardwareDecoder = { viewModel.setHardwareDecoder(it) },
+                onSetLiveViewMode = { viewModel.setLiveViewMode(it) },
                 onSetSkipDbEnabled = { viewModel.setSkipDbEnabled(it) },
                 onSetAutoSkipSegments = { viewModel.setAutoSkipSegments(it) },
                 onSetAutoPlayNextEpisode = { viewModel.setAutoPlayNextEpisode(it) },
@@ -839,15 +847,9 @@ private fun AdaptiveRail(
                     indicatorColor = PeachyColors.PeachPrimary,
                     unselectedIconColor = PeachyColors.TextSecondary,
                     unselectedTextColor = PeachyColors.TextSecondary
-                )
+                ),
+                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
             )
         }
     }
-}
-
-private fun isAndroidTv(context: Context): Boolean {
-    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-    val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
-    val hasLeanback = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    return isTvMode || hasLeanback
 }

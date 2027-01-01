@@ -15,6 +15,7 @@ import android.util.Rational
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
@@ -22,10 +23,12 @@ import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,11 +44,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Close
@@ -60,10 +64,12 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -82,8 +88,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,15 +121,21 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import com.peachystream.iptv.PeachyStreamApp
 import com.peachystream.iptv.data.local.ChannelEntity
 import com.peachystream.iptv.data.local.SeriesEpisodeEntity
 import com.peachystream.iptv.data.remote.SkipSegment
 import com.peachystream.iptv.data.remote.SkipSegmentType
 import com.peachystream.iptv.data.remote.SkipSegmentsResult
+import com.peachystream.iptv.ui.ChannelNowNext
+import com.peachystream.iptv.ui.components.peachyClickable
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.PeachyStreamTheme
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -161,7 +177,17 @@ class PlayerActivity : ComponentActivity() {
     private var hlsMediaSourceFactory: HlsMediaSource.Factory? = null
     private var liveChannels by mutableStateOf<List<ChannelEntity>>(emptyList())
     private var activeChannelIndex by mutableIntStateOf(-1)
-    private var showChannelDrawer by mutableStateOf(false)
+    private var currentCategoryLabel by mutableStateOf("Channels")
+    private var activeChannel by mutableStateOf<ChannelEntity?>(null)
+    private var previousChannel by mutableStateOf<ChannelEntity?>(null)
+    private var miniEpgNowNextMap by mutableStateOf<Map<Long, ChannelNowNext>>(emptyMap())
+    private var showMiniEpg by mutableStateOf(false)
+    private var controlsInteractionTick by mutableIntStateOf(0)
+    private var showZapBanner by mutableStateOf(false)
+    private var zapBannerTick by mutableIntStateOf(0)
+    private var activeProfileId: Long = -1L
+    private var hideAdultForPlayer: Boolean = false
+    private var liveSortOrderForPlayer: String = "CHANNEL_NUMBER"
     private var showTrackDialog by mutableStateOf<String?>(null) // "AUDIO" or "SUBTITLE"
     private var activeThemeId by mutableStateOf("PEACH_GLOW")
     private var autoPipEnabled = true
@@ -228,9 +254,17 @@ class PlayerActivity : ComponentActivity() {
         seasonNumber = intent.getIntExtra(EXTRA_SEASON_NUMBER, 0)
         episodeNumber = intent.getIntExtra(EXTRA_EPISODE_NUMBER, 0)
         val channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, -1L)
+        val intentCategory = intent.getStringExtra(EXTRA_CATEGORY_NAME)
         val userAgent = intent.getStringExtra(EXTRA_USER_AGENT)
         val referrer = intent.getStringExtra(EXTRA_REFERRER)
         val reuseLivePreview = intent.getBooleanExtra(EXTRA_REUSE_LIVE_PREVIEW, false)
+
+        if (isLiveStream) {
+            // Start live TV ready for instant Up/Down/Left/Right remote surfing with a brief info banner.
+            showControls = false
+            showZapBanner = true
+            zapBannerTick++
+        }
 
         if (reuseLivePreview && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
@@ -245,19 +279,39 @@ class PlayerActivity : ComponentActivity() {
             autoSkipSegments = settings.autoSkipSegments
             autoPlayNextEpisode = settings.autoPlayNextEpisode
             tmdbApiKey = settings.tmdbApiKey
+            liveSortOrderForPlayer = settings.liveSortOrder
             settingsLoaded = true
             updatePipParams()
 
             if (isLiveStream) {
-                if (channelId > 0L) {
-                    container.repository.markChannelWatched(channelId)
-                }
                 val activeProfile = container.repository.getActiveProfile()
                 if (activeProfile != null) {
+                    activeProfileId = activeProfile.id
+                    hideAdultForPlayer = activeProfile.parentalLockEnabled
+                    // Capture previous channel BEFORE marking the current channel watched!
+                    previousChannel = container.repository.getLastPlayedChannel(activeProfile.id, channelId)
+                    if (channelId > 0L) {
+                        container.repository.markChannelWatched(channelId)
+                    }
                     val currentCh = if (channelId > 0L) container.repository.getChannelById(channelId) else null
-                    val list = container.repository.getChannelsForPlayer(activeProfile.id, currentCh?.groupTitle)
+                    activeChannel = currentCh
+                    val (label, list) = container.repository.getChannelsForPlayer(
+                        profileId = activeProfile.id,
+                        categoryName = intentCategory,
+                        fallbackGroupTitle = currentCh?.groupTitle,
+                        currentChannelId = channelId,
+                        hideAdult = hideAdultForPlayer,
+                        sortOrder = liveSortOrderForPlayer
+                    )
+                    currentCategoryLabel = label
                     liveChannels = list
                     activeChannelIndex = list.indexOfFirst { it.id == channelId }
+                    if (currentCh == null && activeChannelIndex >= 0) {
+                        activeChannel = list[activeChannelIndex]
+                    }
+                    miniEpgNowNextMap = container.repository.getChannelNowNextSnapshot(activeProfile.id, list)
+                } else if (channelId > 0L) {
+                    container.repository.markChannelWatched(channelId)
                 }
             } else if (isCatchupStream) {
                 if (channelId > 0L) {
@@ -381,10 +435,25 @@ class PlayerActivity : ComponentActivity() {
 
         setContent {
             PeachyStreamTheme(themeId = activeThemeId) {
-                LaunchedEffect(showControls, isPlaying, showChannelDrawer, showTrackDialog) {
-                    if (showControls && isPlaying && !showChannelDrawer && showTrackDialog == null) {
-                        delay(4500)
+                BackHandler(enabled = showMiniEpg || showControls) {
+                    if (showMiniEpg) {
+                        showMiniEpg = false
+                    } else if (showControls) {
                         showControls = false
+                    }
+                }
+
+                LaunchedEffect(showControls, isPlaying, showMiniEpg, showTrackDialog, controlsInteractionTick) {
+                    if (showControls && isPlaying && !showMiniEpg && showTrackDialog == null) {
+                        delay(5_000L)
+                        showControls = false
+                    }
+                }
+
+                LaunchedEffect(showZapBanner, zapBannerTick) {
+                    if (showZapBanner) {
+                        delay(3_500L)
+                        showZapBanner = false
                     }
                 }
 
@@ -476,6 +545,7 @@ class PlayerActivity : ComponentActivity() {
                 }
 
                 val nextEpLabel = nextEpisode?.let { "S%02dE%02d".format(it.seasonNumber, it.episodeNumber) }
+                val activeNowNext = activeChannel?.id?.let { miniEpgNowNextMap[it] }
 
                 PlayerScreenContent(
                     player = player,
@@ -484,7 +554,9 @@ class PlayerActivity : ComponentActivity() {
                     isLive = isLiveStream,
                     isCatchup = isCatchupStream,
                     isInPip = isInPip,
-                    showControls = showControls && !isInPip,
+                    showControls = showControls && !isInPip && !showMiniEpg,
+                    showZapBanner = showZapBanner && !showControls && !showMiniEpg && !isInPip,
+                    hasTrackDialog = showTrackDialog != null,
                     isPlaying = isPlaying,
                     isBuffering = isBuffering,
                     errorText = errorText,
@@ -493,9 +565,13 @@ class PlayerActivity : ComponentActivity() {
                     resizeModeIndex = resizeModeIndex,
                     playbackSpeed = playbackSpeed,
                     hasLiveChannels = liveChannels.size > 1,
-                    showChannelDrawer = showChannelDrawer && !isInPip,
+                    showMiniEpg = showMiniEpg && !isInPip,
+                    currentCategoryLabel = currentCategoryLabel,
+                    activeChannel = activeChannel,
+                    activeChannelNowNext = activeNowNext,
                     channels = liveChannels,
                     activeChannelIndex = activeChannelIndex,
+                    miniEpgNowNextMap = miniEpgNowNextMap,
                     activeSkipSegment = activeSkipSegment,
                     skipToastMessage = skipToastMessage,
                     resumedFromBannerMs = resumedFromBannerMs,
@@ -511,28 +587,39 @@ class PlayerActivity : ComponentActivity() {
                             playNextEpisode(upcoming)
                         }
                     },
-                    onToggleControls = { showControls = !showControls },
+                    onToggleControls = {
+                        val nextShow = !showControls
+                        showControls = nextShow
+                        if (nextShow) {
+                            showZapBanner = false
+                            controlsInteractionTick++
+                        }
+                    },
                     onBack = { finish() },
                     onPlayPause = {
                         if (player.isPlaying) player.pause() else player.play()
                         showControls = true
+                        controlsInteractionTick++
                     },
                     onSeekDelta = { deltaMs ->
                         val target = (player.currentPosition + deltaMs).coerceAtLeast(0L)
                         player.seekTo(target)
                         showControls = true
+                        controlsInteractionTick++
                     },
                     onSeekTo = { targetMs ->
                         player.seekTo(targetMs)
                         currentPositionMs = targetMs
+                        controlsInteractionTick++
                     },
-                    onPrevChannel = { zapChannel(-1) },
-                    onNextChannel = { zapChannel(+1) },
+                    onPrevChannel = { zapChannel(-1, openControls = showControls) },
+                    onNextChannel = { zapChannel(+1, openControls = showControls) },
                     onSelectChannel = { idx ->
-                        switchToChannelIndex(idx)
-                        showChannelDrawer = false
+                        switchToChannelIndex(idx, openControls = false)
+                        showMiniEpg = false
                     },
-                    onToggleChannelDrawer = { showChannelDrawer = !showChannelDrawer },
+                    onCloseMiniEpg = { showMiniEpg = false },
+                    onToggleChannelFavorite = { ch -> toggleFavoriteInMiniEpg(ch) },
                     onOpenAudioDialog = { showTrackDialog = "AUDIO" },
                     onOpenSubtitleDialog = { showTrackDialog = "SUBTITLE" },
                     onCycleResizeMode = { resizeModeIndex = (resizeModeIndex + 1) % 3 },
@@ -606,27 +693,90 @@ class PlayerActivity : ComponentActivity() {
         )
     }
 
-    private fun zapChannel(delta: Int) {
+    private fun zapChannel(delta: Int, openControls: Boolean = false) {
         if (liveChannels.isEmpty()) return
         val current = if (activeChannelIndex >= 0) activeChannelIndex else 0
         val next = (current + delta + liveChannels.size) % liveChannels.size
-        switchToChannelIndex(next)
+        switchToChannelIndex(next, openControls = openControls)
     }
 
-    private fun switchToChannelIndex(index: Int) {
+    private fun switchToChannelIndex(index: Int, openControls: Boolean = false) {
         if (index !in liveChannels.indices) return
-        activeChannelIndex = index
-        val ch = liveChannels[index]
-        currentTitle = ch.name
-        currentSubtitle = "${ch.groupTitle} • #${ch.channelNumber}"
-        currentStreamUrl = ch.streamUrl
-        showControls = true
-        if (startedFromLivePreview) {
-            (application as PeachyStreamApp).container.livePreviewPlayerManager.updateActiveChannelFromFullscreen(ch)
+        switchToChannel(liveChannels[index], openControls = openControls)
+    }
+
+    private fun switchToChannel(target: ChannelEntity, openControls: Boolean = false) {
+        val old = activeChannel
+        if (old != null && old.id != target.id) {
+            previousChannel = old
         }
-        playMedia(ch.streamUrl)
+        activeChannel = target
+        activeChannelIndex = liveChannels.indexOfFirst { it.id == target.id }
+        currentTitle = target.name
+        currentSubtitle = "${target.groupTitle} • #${target.channelNumber}"
+        currentStreamUrl = target.streamUrl
+        if (openControls) {
+            showControls = true
+            showZapBanner = false
+            controlsInteractionTick++
+        } else {
+            showControls = false
+            showZapBanner = true
+            zapBannerTick++
+        }
+        val container = (application as PeachyStreamApp).container
+        if (startedFromLivePreview) {
+            container.livePreviewPlayerManager.updateActiveChannelFromFullscreen(target)
+        }
+        playMedia(target.streamUrl)
+        val switchedToDifferentCategory = activeChannelIndex < 0 && activeProfileId > 0L
         lifecycleScope.launch {
-            (application as PeachyStreamApp).container.repository.markChannelWatched(ch.id)
+            container.repository.markChannelWatched(target.id)
+            if (switchedToDifferentCategory) {
+                val (label, list) = container.repository.getChannelsForPlayer(
+                    profileId = activeProfileId,
+                    categoryName = target.groupTitle,
+                    fallbackGroupTitle = target.groupTitle,
+                    currentChannelId = target.id,
+                    hideAdult = hideAdultForPlayer,
+                    sortOrder = liveSortOrderForPlayer
+                )
+                currentCategoryLabel = label
+                liveChannels = list
+                activeChannelIndex = list.indexOfFirst { it.id == target.id }
+                miniEpgNowNextMap = container.repository.getChannelNowNextSnapshot(activeProfileId, list)
+            }
+        }
+    }
+
+    private fun switchToLastPlayedChannel() {
+        val prev = previousChannel
+        if (prev == null) {
+            skipToastMessage = "No previous channel"
+            return
+        }
+        switchToChannel(prev, openControls = false)
+    }
+
+    private fun refreshMiniEpgIfNeeded() {
+        val profileId = activeProfileId
+        val list = liveChannels
+        if (profileId <= 0L || list.isEmpty()) return
+        lifecycleScope.launch {
+            miniEpgNowNextMap = (application as PeachyStreamApp).container.repository
+                .getChannelNowNextSnapshot(profileId, list)
+        }
+    }
+
+    private fun toggleFavoriteInMiniEpg(channel: ChannelEntity) {
+        val newFav = !channel.isFavorite
+        val updated = channel.copy(isFavorite = newFav)
+        liveChannels = liveChannels.map { if (it.id == channel.id) updated else it }
+        if (activeChannel?.id == channel.id) activeChannel = updated
+        if (previousChannel?.id == channel.id) previousChannel = updated
+        skipToastMessage = if (newFav) "Added ${channel.name} to Favorites" else "Removed ${channel.name} from Favorites"
+        lifecycleScope.launch {
+            (application as PeachyStreamApp).container.repository.toggleChannelFavorite(channel.id, newFav)
         }
     }
 
@@ -801,7 +951,7 @@ class PlayerActivity : ComponentActivity() {
             runCatching {
                 isInPip = true
                 showControls = false
-                showChannelDrawer = false
+                showMiniEpg = false
                 showTrackDialog = null
                 enterPictureInPictureMode(buildPipParams())
             }
@@ -825,7 +975,7 @@ class PlayerActivity : ComponentActivity() {
         if (isInPictureInPictureMode) {
             enteredPipDuringSession = true
             showControls = false
-            showChannelDrawer = false
+            showMiniEpg = false
             showTrackDialog = null
         } else {
             enteredPipDuringSession = false
@@ -920,62 +1070,108 @@ class PlayerActivity : ComponentActivity() {
         playMedia(next.streamUrl, startPositionMs = resumeMs)
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (showControls && event.action == KeyEvent.ACTION_DOWN) {
+            controlsInteractionTick++
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val player = exoPlayer
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (!showControls && !isInPip && !isLiveStream && !isCatchupStream) {
-                    val activeSeg = skipSegmentsResult
-                        ?.activeSegmentAt(currentPositionMs)
-                        ?.takeUnless { it.type in dismissedSkipTypes }
-                    if (activeSeg != null) {
-                        performSkipSegment(activeSeg)
-                        return true
-                    }
-                }
-                if (!showControls) {
-                    showControls = true
-                    return true
-                }
+        val activeSeg = if (!isLiveStream && !isCatchupStream) {
+            skipSegmentsResult
+                ?.activeSegmentAt(currentPositionMs)
+                ?.takeUnless { it.type in dismissedSkipTypes }
+        } else {
+            null
+        }
+        val action = PlayerRemoteControl.resolveKeyDown(
+            keyCode = keyCode,
+            isLive = isLiveStream,
+            isCatchup = isCatchupStream,
+            isInPip = isInPip,
+            showControls = showControls,
+            showMiniEpg = showMiniEpg,
+            hasTrackDialog = showTrackDialog != null,
+            hasActiveSkipSegment = activeSeg != null
+        )
+        when (action) {
+            PlayerRemoteAction.SHOW_CONTROLS -> {
+                showZapBanner = false
+                showControls = true
+                controlsInteractionTick++
+                return true
             }
 
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+            PlayerRemoteAction.HIDE_CONTROLS -> {
+                showControls = false
+                return true
+            }
+
+            PlayerRemoteAction.OPEN_MINI_EPG -> {
+                showControls = false
+                showZapBanner = false
+                showMiniEpg = true
+                refreshMiniEpgIfNeeded()
+                return true
+            }
+
+            PlayerRemoteAction.CLOSE_MINI_EPG -> {
+                showMiniEpg = false
+                return true
+            }
+
+            PlayerRemoteAction.TOGGLE_PLAY_PAUSE -> {
                 if (player != null) {
                     if (player.isPlaying) player.pause() else player.play()
                     showControls = true
+                    controlsInteractionTick++
                     return true
                 }
             }
 
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
-                if (isLiveStream && !showChannelDrawer && showTrackDialog == null) {
-                    zapChannel(-1)
+            PlayerRemoteAction.ZAP_PREV_CHANNEL -> {
+                zapChannel(-1, openControls = false)
+                return true
+            }
+
+            PlayerRemoteAction.ZAP_NEXT_CHANNEL -> {
+                zapChannel(+1, openControls = false)
+                return true
+            }
+
+            PlayerRemoteAction.SWITCH_LAST_CHANNEL -> {
+                switchToLastPlayedChannel()
+                return true
+            }
+
+            PlayerRemoteAction.SKIP_ACTIVE_SEGMENT -> {
+                if (activeSeg != null) {
+                    performSkipSegment(activeSeg)
                     return true
                 }
             }
 
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                if (isLiveStream && !showChannelDrawer && showTrackDialog == null) {
-                    zapChannel(+1)
-                    return true
-                }
-            }
-
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (!isLiveStream && !showControls && player != null) {
+            PlayerRemoteAction.SEEK_BACK_10S -> {
+                if (player != null) {
                     player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
                     showControls = true
+                    controlsInteractionTick++
                     return true
                 }
             }
 
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (!isLiveStream && !showControls && player != null) {
+            PlayerRemoteAction.SEEK_FORWARD_10S -> {
+                if (player != null) {
                     player.seekTo(player.currentPosition + 10_000L)
                     showControls = true
+                    controlsInteractionTick++
                     return true
                 }
             }
+
+            PlayerRemoteAction.PASS_TO_UI -> Unit
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -1083,6 +1279,7 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_IS_CATCHUP = "extra_is_catchup"
         private const val EXTRA_REUSE_LIVE_PREVIEW = "extra_reuse_live_preview"
         private const val EXTRA_CHANNEL_ID = "extra_channel_id"
+        private const val EXTRA_CATEGORY_NAME = "extra_category_name"
         private const val EXTRA_VOD_ID = "extra_vod_id"
         private const val EXTRA_EPISODE_ID = "extra_episode_id"
         private const val EXTRA_SERIES_ID = "extra_series_id"
@@ -1099,7 +1296,8 @@ class PlayerActivity : ComponentActivity() {
         fun createLiveIntent(
             context: Context,
             channel: ChannelEntity,
-            reuseLivePreview: Boolean = false
+            reuseLivePreview: Boolean = false,
+            categoryName: String? = null
         ): Intent {
             return Intent(context, PlayerActivity::class.java).apply {
                 putExtra(EXTRA_TITLE, channel.name)
@@ -1109,6 +1307,9 @@ class PlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_IS_CATCHUP, false)
                 putExtra(EXTRA_REUSE_LIVE_PREVIEW, reuseLivePreview)
                 putExtra(EXTRA_CHANNEL_ID, channel.id)
+                if (!categoryName.isNullOrBlank()) {
+                    putExtra(EXTRA_CATEGORY_NAME, categoryName)
+                }
                 putExtra(EXTRA_USER_AGENT, channel.userAgent)
                 putExtra(EXTRA_REFERRER, channel.referrer)
             }
@@ -1182,6 +1383,8 @@ private fun PlayerScreenContent(
     isCatchup: Boolean = false,
     isInPip: Boolean,
     showControls: Boolean,
+    showZapBanner: Boolean = false,
+    hasTrackDialog: Boolean = false,
     isPlaying: Boolean,
     isBuffering: Boolean,
     errorText: String?,
@@ -1190,9 +1393,13 @@ private fun PlayerScreenContent(
     resizeModeIndex: Int,
     playbackSpeed: Float,
     hasLiveChannels: Boolean,
-    showChannelDrawer: Boolean,
+    showMiniEpg: Boolean,
+    currentCategoryLabel: String = "Channels",
+    activeChannel: ChannelEntity? = null,
+    activeChannelNowNext: ChannelNowNext? = null,
     channels: List<ChannelEntity>,
     activeChannelIndex: Int,
+    miniEpgNowNextMap: Map<Long, ChannelNowNext> = emptyMap(),
     activeSkipSegment: SkipSegment? = null,
     skipToastMessage: String? = null,
     resumedFromBannerMs: Long = 0L,
@@ -1211,7 +1418,8 @@ private fun PlayerScreenContent(
     onPrevChannel: () -> Unit,
     onNextChannel: () -> Unit,
     onSelectChannel: (Int) -> Unit,
-    onToggleChannelDrawer: () -> Unit,
+    onCloseMiniEpg: () -> Unit,
+    onToggleChannelFavorite: (ChannelEntity) -> Unit = {},
     onOpenAudioDialog: () -> Unit,
     onOpenSubtitleDialog: () -> Unit,
     onCycleResizeMode: () -> Unit,
@@ -1225,16 +1433,37 @@ private fun PlayerScreenContent(
         2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
+    val playPauseFocusRequester = remember { FocusRequester() }
+    val miniEpgListState = rememberLazyListState()
+    val activeRowFocusRequester = remember { FocusRequester() }
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
+
+    LaunchedEffect(showControls, showMiniEpg, hasTrackDialog) {
+        if (showControls && !showMiniEpg && !hasTrackDialog) {
+            delay(60L)
+            runCatching { playPauseFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(showMiniEpg, activeChannelIndex, channels.size) {
+        if (showMiniEpg && channels.isNotEmpty()) {
+            val targetIdx = if (activeChannelIndex in channels.indices) activeChannelIndex else 0
+            miniEpgListState.scrollToItem((targetIdx - 2).coerceAtLeast(0))
+            delay(90L)
+            runCatching { activeRowFocusRequester.requestFocus() }
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() }
-            ) {
-                if (!isInPip) onToggleControls()
+            .pointerInput(isInPip, showMiniEpg) {
+                detectTapGestures {
+                    if (!isInPip) {
+                        if (showMiniEpg) onCloseMiniEpg() else onToggleControls()
+                    }
+                }
             }
     ) {
         AndroidView(
@@ -1274,7 +1503,10 @@ private fun PlayerScreenContent(
                 ) {
                     Text(errorText, color = PeachyColors.TextPrimary)
                     Spacer(modifier = Modifier.height(10.dp))
-                    TextButton(onClick = onRetry) {
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                    ) {
                         Text("Retry Stream", color = PeachyColors.PeachPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -1300,7 +1532,7 @@ private fun PlayerScreenContent(
                         )
                     )
             ) {
-                // Top Bar
+                // Top Bar (Categories button removed on Live TV — press Left for Mini EPG overlay)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1308,7 +1540,10 @@ private fun PlayerScreenContent(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.tvFocusHighlight(CircleShape)
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1356,37 +1591,53 @@ private fun PlayerScreenContent(
                         }
                     }
 
-                    if (isLive && hasLiveChannels) {
-                        IconButton(onClick = onToggleChannelDrawer) {
-                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Channels", tint = Color.White)
-                        }
-                    }
                     if (!isLive && !isCatchup) {
-                        IconButton(onClick = onStartOver) {
+                        IconButton(
+                            onClick = onStartOver,
+                            modifier = Modifier.tvFocusHighlight(CircleShape)
+                        ) {
                             Icon(Icons.Filled.Replay, contentDescription = "Start Over", tint = Color.White)
                         }
                         if (nextEpisodeLabel != null) {
-                            IconButton(onClick = onPlayNextEpisode) {
+                            IconButton(
+                                onClick = onPlayNextEpisode,
+                                modifier = Modifier.tvFocusHighlight(CircleShape)
+                            ) {
                                 Icon(Icons.Filled.SkipNext, contentDescription = "Next Episode ($nextEpisodeLabel)", tint = Color.White)
                             }
                         }
                     }
-                    IconButton(onClick = onOpenAudioDialog) {
+                    IconButton(
+                        onClick = onOpenAudioDialog,
+                        modifier = Modifier.tvFocusHighlight(CircleShape)
+                    ) {
                         Icon(Icons.Filled.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
                     }
-                    IconButton(onClick = onOpenSubtitleDialog) {
+                    IconButton(
+                        onClick = onOpenSubtitleDialog,
+                        modifier = Modifier.tvFocusHighlight(CircleShape)
+                    ) {
                         Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitles", tint = Color.White)
                     }
-                    IconButton(onClick = onCycleResizeMode) {
+                    IconButton(
+                        onClick = onCycleResizeMode,
+                        modifier = Modifier.tvFocusHighlight(CircleShape)
+                    ) {
                         Icon(Icons.Filled.AspectRatio, contentDescription = "Aspect Ratio", tint = Color.White)
                     }
                     if (!isLive) {
-                        IconButton(onClick = onCycleSpeed) {
+                        IconButton(
+                            onClick = onCycleSpeed,
+                            modifier = Modifier.tvFocusHighlight(CircleShape)
+                        ) {
                             Icon(Icons.Filled.Speed, contentDescription = "Playback Speed", tint = Color.White)
                         }
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        IconButton(onClick = onEnterPip) {
+                        IconButton(
+                            onClick = onEnterPip,
+                            modifier = Modifier.tvFocusHighlight(CircleShape)
+                        ) {
                             Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "PiP", tint = PeachyColors.PeachPrimary)
                         }
                     }
@@ -1399,7 +1650,10 @@ private fun PlayerScreenContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isLive && hasLiveChannels) {
-                        IconButton(onClick = onPrevChannel) {
+                        IconButton(
+                            onClick = onPrevChannel,
+                            modifier = Modifier.tvFocusHighlight(CircleShape)
+                        ) {
                             Icon(
                                 Icons.Filled.SkipPrevious,
                                 contentDescription = "Previous Channel",
@@ -1408,7 +1662,10 @@ private fun PlayerScreenContent(
                             )
                         }
                     } else if (!isLive) {
-                        IconButton(onClick = { onSeekDelta(-10_000L) }) {
+                        IconButton(
+                            onClick = { onSeekDelta(-10_000L) },
+                            modifier = Modifier.tvFocusHighlight(CircleShape)
+                        ) {
                             Icon(
                                 Icons.Filled.Replay10,
                                 contentDescription = "Rewind 10s",
@@ -1423,6 +1680,8 @@ private fun PlayerScreenContent(
                         color = PeachyColors.PeachPrimary,
                         modifier = Modifier
                             .size(64.dp)
+                            .focusRequester(playPauseFocusRequester)
+                            .tvFocusHighlight(CircleShape, focusedScale = 1.08f)
                             .clickable(onClick = onPlayPause)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1436,7 +1695,10 @@ private fun PlayerScreenContent(
                     }
 
                     if (isLive && hasLiveChannels) {
-                        IconButton(onClick = onNextChannel) {
+                        IconButton(
+                            onClick = onNextChannel,
+                            modifier = Modifier.tvFocusHighlight(CircleShape)
+                        ) {
                             Icon(
                                 Icons.Filled.SkipNext,
                                 contentDescription = "Next Channel",
@@ -1445,7 +1707,10 @@ private fun PlayerScreenContent(
                             )
                         }
                     } else if (!isLive) {
-                        IconButton(onClick = { onSeekDelta(10_000L) }) {
+                        IconButton(
+                            onClick = { onSeekDelta(10_000L) },
+                            modifier = Modifier.tvFocusHighlight(CircleShape)
+                        ) {
                             Icon(
                                 Icons.Filled.Forward10,
                                 contentDescription = "Forward 10s",
@@ -1456,7 +1721,7 @@ private fun PlayerScreenContent(
                     }
                 }
 
-                // Bottom Seekbar / Live Indicator
+                // Bottom Seekbar / Live Indicator & Remote Legend
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1486,6 +1751,18 @@ private fun PlayerScreenContent(
                             )
                         }
                     } else {
+                        val currentProg = activeChannelNowNext?.current
+                        if (currentProg != null) {
+                            Text(
+                                text = "${currentProg.title} (${timeFmt.format(Date(currentProg.startTimeMs))} – ${timeFmt.format(Date(currentProg.endTimeMs))})",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1496,6 +1773,13 @@ private fun PlayerScreenContent(
                                 color = PeachyColors.LiveRed,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "▲▼ Channel • ◀ Mini Guide • ▶ Last Channel",
+                                color = PeachyColors.PeachSoft.copy(alpha = 0.9f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = when (resizeModeIndex) {
@@ -1512,9 +1796,148 @@ private fun PlayerScreenContent(
             }
         }
 
+        // Non-focusable Channel Zap HUD Banner (shows briefly on Live launch & Up/Down/Right zaps)
+        AnimatedVisibility(
+            visible = showZapBanner && isLive && !isInPip && !showControls && !showMiniEpg,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 24.dp, vertical = 22.dp)
+        ) {
+            val ch = activeChannel
+            val currentProg = activeChannelNowNext?.current
+            val nowMs = System.currentTimeMillis()
+            val progProgress = if (currentProg != null && currentProg.endTimeMs > currentProg.startTimeMs) {
+                ((nowMs - currentProg.startTimeMs).toFloat() / (currentProg.endTimeMs - currentProg.startTimeMs).toFloat())
+                    .coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xE816131A),
+                border = BorderStroke(1.dp, PeachyColors.PeachPrimary.copy(alpha = 0.55f)),
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PeachyColors.SurfaceElevated),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!ch?.logoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = ch?.logoUrl,
+                                contentDescription = title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(3.dp)
+                            )
+                        } else {
+                            Text(
+                                text = title.take(2).uppercase(),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = PeachyColors.PeachPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(PeachyColors.LiveRed)
+                            )
+                            Text(
+                                text = if (ch != null) "#${ch.channelNumber} $title" else title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (ch?.isFavorite == true) {
+                                Icon(
+                                    imageVector = Icons.Filled.Star,
+                                    contentDescription = "Favorite",
+                                    tint = PeachyColors.AmberStar,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            if (!ch?.groupTitle.isNullOrBlank()) {
+                                Surface(
+                                    color = PeachyColors.SurfaceElevated,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = ch!!.groupTitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PeachyColors.PeachSoft,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (currentProg != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = currentProg.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Text(
+                                    text = "${timeFmt.format(Date(currentProg.startTimeMs))} – ${timeFmt.format(Date(currentProg.endTimeMs))}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PeachyColors.TextSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { progProgress },
+                                color = PeachyColors.PeachPrimary,
+                                trackColor = Color.White.copy(alpha = 0.2f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                            )
+                        }
+                        Text(
+                            text = "▲▼ Zap • ◀ Guide • ▶ Last • OK Controls",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PeachyColors.PeachSoft.copy(alpha = 0.85f),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
         // Brief "Resumed at MM:SS • Start Over" pill when VOD auto-resumes from where user left off
         AnimatedVisibility(
-            visible = resumedFromBannerMs >= VodResumeHelper.MIN_RESUME_MS && !isLive && !isCatchup && !isInPip && !showChannelDrawer,
+            visible = resumedFromBannerMs >= VodResumeHelper.MIN_RESUME_MS && !isLive && !isCatchup && !isInPip && !showMiniEpg,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -1565,7 +1988,9 @@ private fun PlayerScreenContent(
                     }
                     IconButton(
                         onClick = onDismissResumeBanner,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .size(28.dp)
+                            .tvFocusHighlight(CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
@@ -1580,7 +2005,7 @@ private fun PlayerScreenContent(
 
         // SkipDB Floating Skip Button (Intro / Recap / Credits -> Next Episode / Preview)
         AnimatedVisibility(
-            visible = activeSkipSegment != null && !isInPip && !showChannelDrawer,
+            visible = activeSkipSegment != null && !isInPip && !showMiniEpg,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -1630,7 +2055,9 @@ private fun PlayerScreenContent(
                         }
                         IconButton(
                             onClick = { onDismissSkipSegment(seg) },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier
+                                .size(32.dp)
+                                .tvFocusHighlight(CircleShape)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
@@ -1644,7 +2071,7 @@ private fun PlayerScreenContent(
             }
         }
 
-        // Brief "Skipped Intro / Recap / Credits" confirmation toast
+        // Brief confirmation toast
         AnimatedVisibility(
             visible = skipToastMessage != null && !isInPip,
             enter = fadeIn(),
@@ -1680,52 +2107,208 @@ private fun PlayerScreenContent(
             }
         }
 
-        // Quick Live Channel Switcher Drawer
+        // Left-Side Mini EPG List Overlay (press Left during live playback to browse current category)
         AnimatedVisibility(
-            visible = showChannelDrawer,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            visible = showMiniEpg,
+            enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .align(Alignment.CenterStart)
                 .fillMaxHeight()
-                .width(280.dp)
+                .width(360.dp)
         ) {
             Surface(
-                color = PeachyColors.SurfaceDark.copy(alpha = 0.95f),
+                color = PeachyColors.SurfaceDark.copy(alpha = 0.96f),
+                border = BorderStroke(1.dp, PeachyColors.BorderSubtle),
+                shadowElevation = 12.dp,
                 modifier = Modifier.fillMaxSize()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Switch Channel",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = PeachyColors.PeachSoft
-                    )
+                val nowMs = System.currentTimeMillis()
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = currentCategoryLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = PeachyColors.PeachSoft,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${channels.size} channels • OK: Watch • Hold OK: Fav • ▶/Back: Close",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PeachyColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = onCloseMiniEpg,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .tvFocusHighlight(CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Close Mini Guide",
+                                tint = PeachyColors.TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(10.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(channels.indices.toList()) { idx ->
-                            val ch = channels[idx]
+
+                    LazyColumn(
+                        state = miniEpgListState,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(channels, key = { _, ch -> ch.id }) { idx, ch ->
                             val selected = idx == activeChannelIndex
+                            val nowNext = miniEpgNowNextMap[ch.id]
+                            val currentProg = nowNext?.current
+                            val nextProg = nowNext?.next
+                            val progProgress = if (currentProg != null && currentProg.endTimeMs > currentProg.startTimeMs) {
+                                ((nowMs - currentProg.startTimeMs).toFloat() / (currentProg.endTimeMs - currentProg.startTimeMs).toFloat())
+                                    .coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (selected) PeachyColors.PeachPrimary.copy(alpha = 0.24f) else PeachyColors.SurfaceElevated,
+                                color = if (selected) PeachyColors.PeachPrimary.copy(alpha = 0.22f) else PeachyColors.SurfaceElevated,
+                                border = if (selected) BorderStroke(1.2.dp, PeachyColors.PeachPrimary) else null,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelectChannel(idx) }
+                                    .then(
+                                        if (selected || (activeChannelIndex !in channels.indices && idx == 0)) {
+                                            Modifier.focusRequester(activeRowFocusRequester)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                    .peachyClickable(
+                                        onClick = { onSelectChannel(idx) },
+                                        onLongClick = { onToggleChannelFavorite(ch) }
+                                    )
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = "#${ch.channelNumber} ${ch.name}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = ch.groupTitle,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = PeachyColors.TextSecondary,
-                                        maxLines = 1
-                                    )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(PeachyColors.SurfaceDark),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (!ch.logoUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = ch.logoUrl,
+                                                contentDescription = ch.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxSize().padding(2.dp)
+                                            )
+                                        } else {
+                                            Text(
+                                                text = ch.name.take(2).uppercase(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = PeachyColors.PeachPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            if (selected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(PeachyColors.LiveRed)
+                                                )
+                                            }
+                                            Text(
+                                                text = "#${ch.channelNumber} ${ch.name}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = if (selected) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (ch.isFavorite) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Star,
+                                                    contentDescription = "Favorite",
+                                                    tint = PeachyColors.AmberStar,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
+                                        if (currentProg != null) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = currentProg.title,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = PeachyColors.TextPrimary.copy(alpha = 0.9f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                                )
+                                                Text(
+                                                    text = timeFmt.format(Date(currentProg.endTimeMs)),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = PeachyColors.TextSecondary,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            LinearProgressIndicator(
+                                                progress = { progProgress },
+                                                color = PeachyColors.PeachPrimary,
+                                                trackColor = Color.White.copy(alpha = 0.16f),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(2.5.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                            )
+                                            if (nextProg != null) {
+                                                Text(
+                                                    text = "Next (${timeFmt.format(Date(nextProg.startTimeMs))}): ${nextProg.title}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = PeachyColors.TextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = "Live stream",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = PeachyColors.TextSecondary,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

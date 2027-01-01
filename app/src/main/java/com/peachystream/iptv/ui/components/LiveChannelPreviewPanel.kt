@@ -83,6 +83,7 @@ fun LiveChannelPreviewPanel(
     isMuted: Boolean,
     errorText: String?,
     panelHeight: Dp,
+    isTv: Boolean = false,
     onAttachPlayerView: (PlayerView) -> Unit,
     onDetachPlayerView: (PlayerView?) -> Unit,
     onOpenFullscreen: () -> Unit,
@@ -362,32 +363,34 @@ fun LiveChannelPreviewPanel(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        IconButton(
-                            onClick = onToggleFavorite,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .tvFocusHighlight(CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                contentDescription = "Toggle Favorite",
-                                tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        if (channel.catchupDays > 0) {
+                        if (!isTv) {
                             IconButton(
-                                onClick = onOpenCatchup,
+                                onClick = onToggleFavorite,
                                 modifier = Modifier
                                     .size(30.dp)
                                     .tvFocusHighlight(CircleShape)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Replay,
-                                    contentDescription = "Catch-Up",
-                                    tint = PeachyColors.PeachPrimary,
-                                    modifier = Modifier.size(17.dp)
+                                    imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                    contentDescription = "Toggle Favorite",
+                                    tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
                                 )
+                            }
+                            if (channel.catchupDays > 0) {
+                                IconButton(
+                                    onClick = onOpenCatchup,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .tvFocusHighlight(CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Replay,
+                                        contentDescription = "Catch-Up",
+                                        tint = PeachyColors.PeachPrimary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
                             }
                         }
                         IconButton(
@@ -535,43 +538,13 @@ fun LiveChannelPreviewPanel(
                     }
 
                     Text(
-                        text = "or tap channel again",
+                        text = if (isTv) "Press OK again on channel for fullscreen" else "or tap channel again",
                         style = MaterialTheme.typography.labelSmall,
                         color = PeachyColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-
-                    if (channel.catchupDays > 0) {
-                        Surface(
-                            color = PeachyColors.PeachPrimary.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, PeachyColors.PeachPrimary.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenCatchup)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Replay,
-                                    contentDescription = "Catch-Up",
-                                    tint = PeachyColors.PeachPrimary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Catch-Up ${channel.catchupDays}d",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PeachyColors.PeachPrimary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }

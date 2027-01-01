@@ -42,10 +42,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peachystream.iptv.data.local.CategoryScope
+import com.peachystream.iptv.data.local.isAndroidTv
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
 
@@ -67,7 +69,10 @@ fun ManageCategoriesDialog(
     onApplyChanges: (toHide: Set<String>, toShow: Set<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val isTv = remember(context) { isAndroidTv(context) }
     var searchQuery by remember { mutableStateOf("") }
+    var filterExpanded by remember { mutableStateOf(!isTv) }
 
     // Snapshot of what was hidden when the dialog opened, used to compute the final diff.
     val originalHidden = remember(scope) { hiddenCategories.toSet() }
@@ -131,61 +136,85 @@ fun ManageCategoriesDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Filter categories (e.g. UK, Sports)...") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear")
+                if (filterExpanded || searchQuery.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Filter categories (e.g. UK, Sports)...") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty() || isTv) {
+                                IconButton(onClick = {
+                                    if (searchQuery.isNotEmpty()) searchQuery = "" else filterExpanded = false
+                                }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Clear")
+                                }
                             }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-                if (filteredCategories.isNotEmpty()) {
+                if (filteredCategories.isNotEmpty() || isTv) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                if (searchQuery.isBlank()) draftHidden.clear()
-                                else filteredCategories.forEach { draftHidden.remove(it) }
-                            },
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Visibility,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (searchQuery.isBlank()) "Show All" else "Show (${filteredCategories.size})",
-                                maxLines = 1
-                            )
+                        if (isTv && !filterExpanded && searchQuery.isEmpty()) {
+                            OutlinedButton(
+                                onClick = { filterExpanded = true },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(text = "Filter", maxLines = 1)
+                            }
                         }
 
-                        OutlinedButton(
-                            onClick = { filteredCategories.forEach { draftHidden[it] = true } },
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.VisibilityOff,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (searchQuery.isBlank()) "Hide All" else "Hide (${filteredCategories.size})",
-                                maxLines = 1
-                            )
+                        if (filteredCategories.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (searchQuery.isBlank()) draftHidden.clear()
+                                    else filteredCategories.forEach { draftHidden.remove(it) }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Visibility,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (searchQuery.isBlank()) "Show All" else "Show (${filteredCategories.size})",
+                                    maxLines = 1
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { filteredCategories.forEach { draftHidden[it] = true } },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.VisibilityOff,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (searchQuery.isBlank()) "Hide All" else "Hide (${filteredCategories.size})",
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

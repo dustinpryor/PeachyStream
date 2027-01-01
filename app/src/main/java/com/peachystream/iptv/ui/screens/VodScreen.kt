@@ -1,10 +1,9 @@
 package com.peachystream.iptv.ui.screens
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import com.peachystream.iptv.ui.components.peachyClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -57,8 +56,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -134,7 +131,6 @@ fun VodScreen(
     onClearActorFilmography: () -> Unit = {},
     onSearchInApp: ((String) -> Unit)? = null,
     onOpenSettings: () -> Unit = {},
-    onSearchChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
     onToggleFavoritesOnly: (Boolean) -> Unit,
     onManageCategories: () -> Unit,
@@ -261,31 +257,6 @@ fun VodScreen(
                     .clip(RoundedCornerShape(3.dp))
             )
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchChange,
-            placeholder = { Text("Search $itemNoun or genres...", color = PeachyColors.TextSecondary) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = PeachyColors.PeachPrimary) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChange("") }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Clear", tint = PeachyColors.TextSecondary)
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = PeachyColors.PeachPrimary,
-                unfocusedBorderColor = PeachyColors.BorderSubtle,
-                focusedContainerColor = PeachyColors.SurfaceDark,
-                unfocusedContainerColor = PeachyColors.SurfaceDark
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -574,7 +545,6 @@ fun VodScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VodShelfCard(
     item: VodItemEntity,
@@ -596,12 +566,9 @@ private fun VodShelfCard(
         modifier = Modifier
             .width(126.dp)
             .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = { onLongClick() }
             )
     ) {
         Column {
@@ -691,7 +658,6 @@ private fun VodShelfCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VodPosterCard(
     item: VodItemEntity,
@@ -705,12 +671,9 @@ private fun VodPosterCard(
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = { onLongClick() }
             )
     ) {
         Column {
@@ -811,7 +774,7 @@ private fun VodPosterCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VodDetailDialog(
     item: VodItemEntity,
@@ -1467,13 +1430,11 @@ internal fun VodDetailDialog(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
                                     .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                    .combinedClickable(
-                                        onClick = { onPlayEpisode(ep, false) },
-                                        onLongClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            quickActionEpisode = ep
-                                        }
-                                    )
+                                    .peachyClickable(
+                onClick = { onPlayEpisode(ep, false) },
+                onLongClick = { quickActionEpisode = ep
+                                         }
+            )
                             ) {
                                 Column {
                                     Row(
@@ -1760,7 +1721,6 @@ private fun CreditLine(label: String, value: String) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CastMemberCard(
     member: VodCastMember,
@@ -1774,12 +1734,9 @@ private fun CastMemberCard(
         modifier = Modifier
             .width(120.dp)
             .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = { onLongClick() }
             )
     ) {
         Column(
@@ -1840,7 +1797,6 @@ private fun CastMemberCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RelatedVodCard(
     item: VodItemEntity,
@@ -1855,12 +1811,9 @@ private fun RelatedVodCard(
         modifier = Modifier
             .width(122.dp)
             .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .combinedClickable(
+            .peachyClickable(
                 onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                }
+                onLongClick = { onLongClick() }
             )
     ) {
         Column {
@@ -2336,7 +2289,6 @@ private fun ActorFilmographyDialog(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ActorCreditRow(
     credit: LinkedVodCredit,
@@ -2355,14 +2307,9 @@ private fun ActorCreditRow(
                 if (onOpenInLibrary != null) {
                     Modifier
                         .tvFocusHighlight(RoundedCornerShape(12.dp))
-                        .combinedClickable(
+                        .peachyClickable(
                             onClick = onOpenInLibrary,
-                            onLongClick = onLongClickInLibrary?.let { handler ->
-                                {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    handler()
-                                }
-                            }
+                            onLongClick = onLongClickInLibrary
                         )
                 } else {
                     Modifier

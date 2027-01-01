@@ -7,18 +7,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Preview
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
@@ -32,14 +39,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peachystream.iptv.data.local.ChannelEntity
+import com.peachystream.iptv.data.local.EpgProgramEntity
 import com.peachystream.iptv.data.local.VodItemEntity
 import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.data.sports.SportGameWithChannels
@@ -47,6 +59,10 @@ import com.peachystream.iptv.data.sports.SportsHubOrganizer
 import com.peachystream.iptv.data.sports.SportsLeague
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class QuickActionOption(
     val id: String,
@@ -67,6 +83,14 @@ fun QuickActionMenuDialog(
     options: List<QuickActionOption>,
     onDismiss: () -> Unit
 ) {
+    val firstOptionFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(options.size) {
+        if (options.isNotEmpty()) {
+            delay(50)
+            runCatching { firstOptionFocusRequester.requestFocus() }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PeachyColors.SurfaceElevated,
@@ -95,14 +119,20 @@ fun QuickActionMenuDialog(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
-                options.forEach { option ->
+                options.forEachIndexed { idx, option ->
                     Surface(
                         color = PeachyColors.SurfaceDark,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(
+                                if (idx == 0) Modifier.focusRequester(firstOptionFocusRequester) else Modifier
+                            )
                             .tvFocusHighlight(RoundedCornerShape(12.dp))
                             .clickable {
                                 onDismiss()
@@ -147,7 +177,10 @@ fun QuickActionMenuDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+            ) {
                 Text("Cancel", color = PeachyColors.TextSecondary)
             }
         }
@@ -159,8 +192,10 @@ fun ChannelQuickActionsDialog(
     channel: ChannelEntity,
     onToggleFavorite: () -> Unit,
     onWatchLive: () -> Unit,
+    onPreviewChannel: (() -> Unit)? = null,
     onOpenCatchup: (() -> Unit)? = null,
     onHideCategory: ((String) -> Unit)? = null,
+    onJumpToNow: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val options = buildList {
@@ -182,12 +217,23 @@ fun ChannelQuickActionsDialog(
                 onClick = onWatchLive
             )
         )
+        if (onPreviewChannel != null) {
+            add(
+                QuickActionOption(
+                    id = "preview_channel",
+                    label = "Show Mini Preview",
+                    icon = Icons.Filled.Preview,
+                    tint = PeachyColors.PeachSoft,
+                    onClick = onPreviewChannel
+                )
+            )
+        }
         if (channel.catchupDays > 0 && onOpenCatchup != null) {
             add(
                 QuickActionOption(
                     id = "catchup",
                     label = "Catch-Up Replay",
-                    supportingText = if (channel.catchupDays > 0) "${channel.catchupDays}-day TV archive" else "Watch past programs",
+                    supportingText = "${channel.catchupDays}-day TV archive",
                     icon = Icons.Filled.Replay,
                     tint = PeachyColors.PeachSoft,
                     onClick = onOpenCatchup
@@ -206,11 +252,173 @@ fun ChannelQuickActionsDialog(
                 )
             )
         }
+        if (onJumpToNow != null) {
+            add(
+                QuickActionOption(
+                    id = "jump_now",
+                    label = "Jump Timeline to Now",
+                    icon = Icons.Filled.Schedule,
+                    tint = PeachyColors.PeachPrimary,
+                    onClick = onJumpToNow
+                )
+            )
+        }
     }
 
     QuickActionMenuDialog(
         title = channel.name,
         subtitle = channel.groupTitle,
+        options = options,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun EpgProgramQuickActionsDialog(
+    channel: ChannelEntity,
+    program: EpgProgramEntity,
+    canCatchup: Boolean,
+    showJumpToNow: Boolean,
+    onToggleFavorite: () -> Unit,
+    onWatchLiveFullscreen: () -> Unit,
+    onPlayCatchup: (() -> Unit)? = null,
+    onShowDetails: () -> Unit,
+    onOpenCatchupArchive: (() -> Unit)? = null,
+    onHideCategory: ((String) -> Unit)? = null,
+    onJumpToNow: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
+    val options = buildList {
+        add(
+            QuickActionOption(
+                id = "toggle_favorite",
+                label = if (channel.isFavorite) "Remove from Favorites" else "Add to Favorites",
+                icon = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                tint = PeachyColors.AmberStar,
+                onClick = onToggleFavorite
+            )
+        )
+        add(
+            QuickActionOption(
+                id = "watch_live_fullscreen",
+                label = "Watch ${channel.name} Live (Full Screen)",
+                icon = Icons.Filled.PlayArrow,
+                tint = PeachyColors.PeachPrimary,
+                onClick = onWatchLiveFullscreen
+            )
+        )
+        if (canCatchup && onPlayCatchup != null) {
+            add(
+                QuickActionOption(
+                    id = "play_catchup",
+                    label = "Play Catch-Up Replay",
+                    supportingText = "Watch this airing from start",
+                    icon = Icons.Filled.Replay,
+                    tint = PeachyColors.PeachSoft,
+                    onClick = onPlayCatchup
+                )
+            )
+        }
+        add(
+            QuickActionOption(
+                id = "program_details",
+                label = "Program Details & Info",
+                icon = Icons.Filled.Info,
+                tint = PeachyColors.PeachSoft,
+                onClick = onShowDetails
+            )
+        )
+        if (channel.catchupDays > 0 && onOpenCatchupArchive != null) {
+            add(
+                QuickActionOption(
+                    id = "catchup_archive",
+                    label = "Channel Catch-Up Archive",
+                    supportingText = "${channel.catchupDays}-day archive",
+                    icon = Icons.Filled.History,
+                    tint = PeachyColors.PeachSoft,
+                    onClick = onOpenCatchupArchive
+                )
+            )
+        }
+        if (onHideCategory != null && channel.groupTitle.isNotBlank()) {
+            add(
+                QuickActionOption(
+                    id = "hide_category",
+                    label = "Hide \"${channel.groupTitle}\"",
+                    supportingText = "Hide this category from Live TV",
+                    icon = Icons.Filled.VisibilityOff,
+                    tint = PeachyColors.TextSecondary,
+                    onClick = { onHideCategory(channel.groupTitle) }
+                )
+            )
+        }
+        if (showJumpToNow && onJumpToNow != null) {
+            add(
+                QuickActionOption(
+                    id = "jump_now",
+                    label = "Jump Timeline to Now",
+                    icon = Icons.Filled.Schedule,
+                    tint = PeachyColors.PeachPrimary,
+                    onClick = onJumpToNow
+                )
+            )
+        }
+    }
+
+    QuickActionMenuDialog(
+        title = program.title,
+        subtitle = "${channel.name} • ${timeFmt.format(Date(program.startTimeMs))} – ${timeFmt.format(Date(program.endTimeMs))}",
+        options = options,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun LiveCategoryQuickActionsDialog(
+    category: String,
+    canHide: Boolean,
+    onHideCategory: (String) -> Unit,
+    onManageCategories: () -> Unit,
+    onOpenSort: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = buildList {
+        if (canHide) {
+            add(
+                QuickActionOption(
+                    id = "hide_category",
+                    label = "Hide \"$category\"",
+                    supportingText = "Remove from Live TV sidebar",
+                    icon = Icons.Filled.VisibilityOff,
+                    tint = PeachyColors.TextSecondary,
+                    onClick = { onHideCategory(category) }
+                )
+            )
+        }
+        add(
+            QuickActionOption(
+                id = "manage_categories",
+                label = "Manage Hidden Categories",
+                icon = Icons.Filled.VisibilityOff,
+                tint = PeachyColors.PeachSoft,
+                onClick = onManageCategories
+            )
+        )
+        add(
+            QuickActionOption(
+                id = "sort_channels",
+                label = "Sort Channels",
+                icon = Icons.AutoMirrored.Filled.Sort,
+                tint = PeachyColors.PeachPrimary,
+                onClick = onOpenSort
+            )
+        )
+    }
+
+    QuickActionMenuDialog(
+        title = category,
+        subtitle = "Live TV Category",
         options = options,
         onDismiss = onDismiss
     )

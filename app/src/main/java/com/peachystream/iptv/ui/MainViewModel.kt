@@ -126,7 +126,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val playerSettings: StateFlow<PlayerSettings> = prefs.playerSettings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlayerSettings())
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            PlayerSettings(liveViewMode = prefs.defaultLiveViewMode)
+        )
 
     val sportsPreferences: StateFlow<SportsHubPreferences> = prefs.sportsPreferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsHubPreferences())
