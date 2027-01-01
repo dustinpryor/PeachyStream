@@ -1,0 +1,557 @@
+package com.peachystream.iptv
+
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import com.peachystream.iptv.data.local.CategoryScope
+import com.peachystream.iptv.data.local.VodType
+import com.peachystream.iptv.player.PlayerActivity
+import com.peachystream.iptv.ui.MainDestination
+import com.peachystream.iptv.ui.MainViewModel
+import com.peachystream.iptv.ui.components.ManageCategoriesDialog
+import com.peachystream.iptv.ui.components.PeachyLogo
+import com.peachystream.iptv.ui.screens.LiveTvScreen
+import com.peachystream.iptv.ui.screens.LoginScreen
+import com.peachystream.iptv.ui.screens.ProfilesSettingsScreen
+import com.peachystream.iptv.ui.screens.SportsHubScreen
+import com.peachystream.iptv.ui.screens.VodScreen
+import com.peachystream.iptv.ui.theme.AppThemePreset
+import com.peachystream.iptv.ui.theme.PeachyColors
+import com.peachystream.iptv.ui.theme.PeachyStreamTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MainViewModel by viewModels {
+        MainViewModel.Factory((application as PeachyStreamApp).container)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val playerSettings by viewModel.playerSettings.collectAsState()
+            val preset = remember(playerSettings.themeId) { AppThemePreset.fromId(playerSettings.themeId) }
+
+            LaunchedEffect(preset) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = preset.palette.background.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = preset.palette.surface.toArgb()
+                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                insetsController.isAppearanceLightStatusBars = preset.palette.isLight
+                insetsController.isAppearanceLightNavigationBars = preset.palette.isLight
+            }
+
+            PeachyStreamTheme(themeId = playerSettings.themeId) {
+                PeachyStreamRoot(viewModel = viewModel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeachyStreamRoot(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val config = LocalConfiguration.current
+    val isTv = remember(context) { isAndroidTv(context) }
+    val useRail = isTv || config.screenWidthDp >= 720
+
+    var currentDestination by rememberSaveable { mutableStateOf(MainDestination.LIVE_TV) }
+    var manageCategoriesScope by remember { mutableStateOf<CategoryScope?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val isSessionLoaded by viewModel.isSessionLoaded.collectAsState()
+    val profiles by viewModel.profiles.collectAsState()
+    val activeProfile by viewModel.activeProfile.collectAsState()
+    val authError by viewModel.authError.collectAsState()
+
+    val channels by viewModel.channels.collectAsState()
+    val totalChannels by viewModel.totalFilteredChannels.collectAsState()
+    val channelCategories by viewModel.channelCategories.collectAsState()
+    val allChannelCategories by viewModel.allChannelCategories.collectAsState()
+    val hiddenChannelCategories by viewModel.hiddenChannelCategories.collectAsState()
+    val liveFilter by viewModel.liveFilter.collectAsState()
+    val nowNextMap by viewModel.channelNowNextMap.collectAsState()
+    val epgGridData by viewModel.epgGridData.collectAsState()
+    val epgGridShiftHours by viewModel.epgGridShiftHours.collectAsState()
+    val catchupChannel by viewModel.catchupChannel.collectAsState()
+    val catchupPrograms by viewModel.catchupPrograms.collectAsState()
+    val isLoadingCatchup by viewModel.isLoadingCatchup.collectAsState()
+
+    val sportsGames by viewModel.sportsGamesWithChannels.collectAsState()
+    val sportsSearchResults by viewModel.sportsChannelSearchResults.collectAsState()
+    val sportsPreferences by viewModel.sportsPreferences.collectAsState()
+    val selectedLeague by viewModel.selectedLeague.collectAsState()
+    val isRefreshingSports by viewModel.isRefreshingSports.collectAsState()
+
+    val movies by viewModel.movies.collectAsState()
+    val totalMovies by viewModel.totalFilteredMovies.collectAsState()
+    val movieCategories by viewModel.movieCategories.collectAsState()
+    val allMovieCategories by viewModel.allMovieCategories.collectAsState()
+    val hiddenMovieCategories by viewModel.hiddenMovieCategories.collectAsState()
+    val moviesFilter by viewModel.moviesFilter.collectAsState()
+
+    val shows by viewModel.shows.collectAsState()
+    val totalShows by viewModel.totalFilteredShows.collectAsState()
+    val showCategories by viewModel.showCategories.collectAsState()
+    val allShowCategories by viewModel.allShowCategories.collectAsState()
+    val hiddenShowCategories by viewModel.hiddenShowCategories.collectAsState()
+    val showsFilter by viewModel.showsFilter.collectAsState()
+
+    val recentlyWatchedMovies by viewModel.recentlyWatchedMovies.collectAsState()
+    val recentFavoriteMovies by viewModel.recentFavoriteMovies.collectAsState()
+    val recentlyWatchedShows by viewModel.recentlyWatchedShows.collectAsState()
+    val recentFavoriteShows by viewModel.recentFavoriteShows.collectAsState()
+    val episodes by viewModel.selectedSeriesEpisodes.collectAsState()
+    val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
+    val selectedVodMetadata by viewModel.selectedVodMetadata.collectAsState()
+    val isLoadingVodMetadata by viewModel.isLoadingVodMetadata.collectAsState()
+    val vodMetadataError by viewModel.vodMetadataError.collectAsState()
+    val playerSettings by viewModel.playerSettings.collectAsState()
+    val isSyncing by viewModel.isSyncing.collectAsState()
+    val isSyncingShows by viewModel.isSyncingShows.collectAsState()
+    val syncProgressText by viewModel.syncProgressText.collectAsState()
+    val parentalUnlocked by viewModel.parentalUnlocked.collectAsState()
+    val statusBanner by viewModel.statusBanner.collectAsState()
+
+    if (!isSessionLoaded) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(PeachyColors.ObsidianBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                PeachyLogo(
+                    size = 84.dp,
+                    animated = true,
+                    showBadgeBackground = true
+                )
+                Text(
+                    text = "PeachyStream",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = PeachyColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                CircularProgressIndicator(
+                    color = PeachyColors.PeachPrimary,
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 3.dp
+                )
+            }
+        }
+        return
+    }
+
+    // Show credential login screen at app open whenever no profile is actively signed in
+    if (activeProfile == null) {
+        LoginScreen(
+            savedProfiles = profiles,
+            isSyncing = isSyncing,
+            syncProgressText = syncProgressText,
+            authError = authError,
+            onClearError = { viewModel.clearAuthError() },
+            onLoginXtream = { name, server, user, pass, epg ->
+                viewModel.addXtreamProfile(name, server, user, pass, epg)
+            },
+            onLoginM3uUrl = { name, url, epg ->
+                viewModel.addM3uUrlProfile(name, url, epg)
+            },
+            onLoginLocalM3u = { name, rawContent, epg ->
+                viewModel.addLocalM3uProfile(name, rawContent, epg)
+            },
+            onSelectSavedProfile = { id ->
+                viewModel.switchProfile(id)
+            }
+        )
+        return
+    }
+
+    LaunchedEffect(statusBanner) {
+        statusBanner?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearBanner()
+        }
+    }
+
+    val destinations = remember {
+        listOf(
+            MainDestination.LIVE_TV to Icons.Filled.LiveTv,
+            MainDestination.SPORTS to Icons.Filled.EmojiEvents,
+            MainDestination.MOVIES to Icons.Filled.Movie,
+            MainDestination.SHOWS to Icons.Filled.Tv,
+            MainDestination.SETTINGS to Icons.Filled.Person
+        )
+    }
+
+    val playMovie: (com.peachystream.iptv.data.local.VodItemEntity, Boolean) -> Unit = { movie, fromStart ->
+        context.startActivity(
+            PlayerActivity.createVodIntent(
+                context = context,
+                title = movie.name,
+                subtitle = listOf(movie.releaseYear, movie.categoryName)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • "),
+                streamUrl = movie.streamUrl,
+                vodId = movie.id,
+                resumeMs = if (fromStart) 0L else movie.resumePositionMs
+            )
+        )
+    }
+
+    val playEpisode: (
+        com.peachystream.iptv.data.local.VodItemEntity,
+        com.peachystream.iptv.data.local.SeriesEpisodeEntity,
+        Boolean
+    ) -> Unit = { series, ep, fromStart ->
+        context.startActivity(
+            PlayerActivity.createVodIntent(
+                context = context,
+                title = "${series.name} • S%02dE%02d".format(ep.seasonNumber, ep.episodeNumber),
+                subtitle = ep.title,
+                streamUrl = ep.streamUrl,
+                vodId = series.id,
+                episodeId = ep.id,
+                seriesId = series.id,
+                resumeMs = if (fromStart) 0L else ep.resumePositionMs
+            )
+        )
+    }
+
+    val contentBody: @Composable (Modifier) -> Unit = { mod ->
+        when (currentDestination) {
+            MainDestination.LIVE_TV -> LiveTvScreen(
+                channels = channels,
+                totalCount = totalChannels,
+                categories = channelCategories,
+                hiddenCategoryCount = hiddenChannelCategories.size,
+                filterState = liveFilter,
+                nowNextMap = nowNextMap,
+                liveViewMode = playerSettings.liveViewMode,
+                epgGridProgramsByChannelId = epgGridData.programsByChannelId,
+                epgGridWindowStartMs = epgGridData.windowStartMs,
+                epgGridWindowEndMs = epgGridData.windowEndMs,
+                epgGridShiftHours = epgGridShiftHours,
+                catchupChannel = catchupChannel,
+                catchupPrograms = catchupPrograms,
+                isLoadingCatchup = isLoadingCatchup,
+                onSetLiveViewMode = { viewModel.setLiveViewMode(it) },
+                onShiftEpgGridTimeline = { viewModel.shiftEpgGridTimeline(it) },
+                onJumpEpgGridToNow = { viewModel.jumpEpgGridToNow() },
+                onSearchChange = { viewModel.updateLiveFilter(query = it) },
+                onCategorySelect = { viewModel.updateLiveFilter(category = it) },
+                onToggleFavoritesOnly = { viewModel.updateLiveFilter(favoritesOnly = it) },
+                onManageCategories = { manageCategoriesScope = CategoryScope.LIVE },
+                onLoadMore = { viewModel.loadMoreLiveChannels() },
+                onChannelClick = { ch ->
+                    context.startActivity(PlayerActivity.createLiveIntent(context, ch))
+                },
+                onOpenCatchup = { ch -> viewModel.openCatchupForChannel(ch) },
+                onDismissCatchup = { viewModel.dismissCatchup() },
+                onPlayCatchupProgram = { ch, prog ->
+                    val playback = viewModel.buildCatchupPlayback(ch, prog)
+                    if (playback != null) {
+                        val fmt = java.text.SimpleDateFormat("EEE h:mm a", java.util.Locale.US)
+                        val timeLabel = fmt.format(java.util.Date(prog.startTimeMs))
+                        viewModel.dismissCatchup()
+                        context.startActivity(
+                            PlayerActivity.createCatchupIntent(
+                                context = context,
+                                channel = ch,
+                                programTitle = prog.title,
+                                timeLabel = timeLabel,
+                                streamUrl = playback.primaryUrl,
+                                fallbackStreamUrl = playback.fallbackUrl
+                            )
+                        )
+                    }
+                },
+                onToggleFavorite = { viewModel.toggleChannelFavorite(it) },
+                modifier = mod
+            )
+
+            MainDestination.SPORTS -> SportsHubScreen(
+                games = sportsGames,
+                channelSearchResults = sportsSearchResults,
+                sportsPreferences = sportsPreferences,
+                selectedLeague = selectedLeague,
+                isRefreshing = isRefreshingSports,
+                onSearchChannels = { viewModel.searchSportsPickerChannels(it) },
+                onSelectLeague = { viewModel.selectLeagueFilter(it) },
+                onSetLeagueHidden = { league, hidden -> viewModel.setSportsLeagueHidden(league, hidden) },
+                onClearHiddenLeagues = { viewModel.clearHiddenSportsLeagues() },
+                onSetLeagueFavorite = { league, fav -> viewModel.setSportsLeagueFavorite(league, fav) },
+                onToggleFavoriteTeam = { team -> viewModel.toggleFavoriteSportsTeam(team) },
+                onRefresh = { viewModel.refreshSportsFeeds() },
+                onWatchChannel = { ch ->
+                    context.startActivity(PlayerActivity.createLiveIntent(context, ch))
+                },
+                onPinChannel = { key, chId -> viewModel.pinSportsChannel(key, chId) },
+                modifier = mod
+            )
+
+            MainDestination.MOVIES -> VodScreen(
+                fixedVodType = VodType.MOVIE,
+                vodItems = movies,
+                totalCount = totalMovies,
+                categories = movieCategories,
+                hiddenCategoryCount = hiddenMovieCategories.size,
+                filterState = moviesFilter,
+                recentlyWatched = recentlyWatchedMovies,
+                recentFavorites = recentFavoriteMovies,
+                selectedSeriesEpisodes = episodes,
+                isLoadingEpisodes = isLoadingEpisodes,
+                selectedVodMetadata = selectedVodMetadata,
+                isLoadingVodMetadata = isLoadingVodMetadata,
+                vodMetadataError = vodMetadataError,
+                hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
+                onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
+                onClearVodMetadata = { viewModel.clearVodMetadata() },
+                onOpenSettings = { currentDestination = MainDestination.SETTINGS },
+                onSearchChange = { viewModel.updateMoviesFilter(query = it) },
+                onCategorySelect = { viewModel.updateMoviesFilter(category = it) },
+                onToggleFavoritesOnly = { viewModel.updateMoviesFilter(favoritesOnly = it) },
+                onManageCategories = { manageCategoriesScope = CategoryScope.MOVIE },
+                onLoadMore = { viewModel.loadMoreMovies() },
+                onLoadEpisodes = { viewModel.loadEpisodesForSeries(it) },
+                onPlayMovie = playMovie,
+                onPlayEpisode = playEpisode,
+                onToggleFavorite = { viewModel.toggleVodFavorite(it) },
+                modifier = mod
+            )
+
+            MainDestination.SHOWS -> VodScreen(
+                fixedVodType = VodType.SERIES,
+                vodItems = shows,
+                totalCount = totalShows,
+                categories = showCategories,
+                hiddenCategoryCount = hiddenShowCategories.size,
+                filterState = showsFilter,
+                recentlyWatched = recentlyWatchedShows,
+                recentFavorites = recentFavoriteShows,
+                selectedSeriesEpisodes = episodes,
+                isLoadingEpisodes = isLoadingEpisodes,
+                selectedVodMetadata = selectedVodMetadata,
+                isLoadingVodMetadata = isLoadingVodMetadata,
+                vodMetadataError = vodMetadataError,
+                hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
+                isRefreshing = isSyncingShows || isSyncing,
+                syncProgressText = syncProgressText,
+                onRefresh = { force -> viewModel.syncShowsOnly(force) },
+                onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
+                onClearVodMetadata = { viewModel.clearVodMetadata() },
+                onOpenSettings = { currentDestination = MainDestination.SETTINGS },
+                onSearchChange = { viewModel.updateShowsFilter(query = it) },
+                onCategorySelect = { viewModel.updateShowsFilter(category = it) },
+                onToggleFavoritesOnly = { viewModel.updateShowsFilter(favoritesOnly = it) },
+                onManageCategories = { manageCategoriesScope = CategoryScope.SERIES },
+                onLoadMore = { viewModel.loadMoreShows() },
+                onLoadEpisodes = { viewModel.loadEpisodesForSeries(it) },
+                onPlayMovie = playMovie,
+                onPlayEpisode = playEpisode,
+                onToggleFavorite = { viewModel.toggleVodFavorite(it) },
+                modifier = mod
+            )
+
+            MainDestination.SETTINGS -> ProfilesSettingsScreen(
+                profiles = profiles,
+                activeProfile = activeProfile,
+                playerSettings = playerSettings,
+                isSyncing = isSyncing,
+                syncProgressText = syncProgressText,
+                parentalUnlocked = parentalUnlocked,
+                hiddenLiveCount = hiddenChannelCategories.size,
+                hiddenMovieCount = hiddenMovieCategories.size,
+                hiddenShowCount = hiddenShowCategories.size,
+                onManageCategories = { scope -> manageCategoriesScope = scope },
+                onSwitchProfile = { viewModel.switchProfile(it) },
+                onDeleteProfile = { viewModel.deleteProfile(it) },
+                onSyncActive = { viewModel.syncActiveProfile() },
+                onAddM3uUrl = { name, url, epg -> viewModel.addM3uUrlProfile(name, url, epg) },
+                onAddLocalM3u = { name, content, epg -> viewModel.addLocalM3uProfile(name, content, epg) },
+                onAddXtream = { name, server, user, pass, epg ->
+                    viewModel.addXtreamProfile(name, server, user, pass, epg)
+                },
+                onSignOut = { viewModel.signOut() },
+                onUpdateEpgUrl = { viewModel.updateEpgAndSync(it) },
+                onConfigureParental = { enabled, pin, cats ->
+                    viewModel.configureParentalLock(enabled, pin, cats)
+                },
+                onAttemptUnlockParental = { viewModel.attemptUnlockParental(it) },
+                onRelockParental = { viewModel.relockParental() },
+                onSetAutoPip = { viewModel.setAutoPip(it) },
+                onSetResizeMode = { viewModel.setResizeMode(it) },
+                onSetHardwareDecoder = { viewModel.setHardwareDecoder(it) },
+                onSelectTheme = { viewModel.setThemeId(it) },
+                onSaveTmdbApiKey = { viewModel.setTmdbApiKey(it) },
+                onSetAutoSyncPlaylist = { enabled, hrs -> viewModel.setAutoSyncPlaylist(enabled, hrs) },
+                onSetAutoSyncEpg = { enabled, hrs -> viewModel.setAutoSyncEpg(enabled, hrs) },
+                modifier = mod
+            )
+        }
+    }
+
+    Scaffold(
+        containerColor = PeachyColors.ObsidianBg,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        bottomBar = {
+            if (!useRail) {
+                NavigationBar(containerColor = PeachyColors.SurfaceDark) {
+                    destinations.forEach { (dest, icon) ->
+                        NavigationBarItem(
+                            selected = currentDestination == dest,
+                            onClick = { currentDestination = dest },
+                            icon = { Icon(icon, contentDescription = dest.label) },
+                            label = { Text(dest.label, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = PeachyColors.OnPrimary,
+                                selectedTextColor = PeachyColors.PeachPrimary,
+                                indicatorColor = PeachyColors.PeachPrimary,
+                                unselectedIconColor = PeachyColors.TextSecondary,
+                                unselectedTextColor = PeachyColors.TextSecondary
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        if (useRail) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                AdaptiveRail(
+                    destinations = destinations,
+                    currentDestination = currentDestination,
+                    onSelect = { currentDestination = it }
+                )
+                contentBody(Modifier.weight(1f))
+            }
+        } else {
+            contentBody(
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        }
+    }
+
+    manageCategoriesScope?.let { scope ->
+        val (allCats, hiddenCats) = when (scope) {
+            CategoryScope.LIVE -> allChannelCategories to hiddenChannelCategories
+            CategoryScope.MOVIE -> allMovieCategories to hiddenMovieCategories
+            CategoryScope.SERIES -> allShowCategories to hiddenShowCategories
+        }
+        ManageCategoriesDialog(
+            scope = scope,
+            allCategories = allCats,
+            hiddenCategories = hiddenCats,
+            onToggleHidden = { catName, hidden -> viewModel.setCategoryHidden(scope, catName, hidden) },
+            onHideCategories = { cats -> viewModel.hideCategories(scope, cats) },
+            onShowCategories = { cats -> viewModel.unhideCategories(scope, cats) },
+            onShowAll = { viewModel.unhideAllCategories(scope) },
+            onDismiss = { manageCategoriesScope = null }
+        )
+    }
+}
+
+@Composable
+private fun AdaptiveRail(
+    destinations: List<Pair<MainDestination, ImageVector>>,
+    currentDestination: MainDestination,
+    onSelect: (MainDestination) -> Unit
+) {
+    NavigationRail(
+        containerColor = PeachyColors.SurfaceDark,
+        header = {
+            Spacer(modifier = Modifier.height(10.dp))
+            PeachyLogo(
+                size = 46.dp,
+                animated = true,
+                showBadgeBackground = true
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    ) {
+        destinations.forEach { (dest, icon) ->
+            NavigationRailItem(
+                selected = currentDestination == dest,
+                onClick = { onSelect(dest) },
+                icon = { Icon(icon, contentDescription = dest.label) },
+                label = { Text(dest.label, maxLines = 1) },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = PeachyColors.OnPrimary,
+                    selectedTextColor = PeachyColors.PeachPrimary,
+                    indicatorColor = PeachyColors.PeachPrimary,
+                    unselectedIconColor = PeachyColors.TextSecondary,
+                    unselectedTextColor = PeachyColors.TextSecondary
+                )
+            )
+        }
+    }
+}
+
+private fun isAndroidTv(context: Context): Boolean {
+    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+    val hasLeanback = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    return isTvMode || hasLeanback
+}

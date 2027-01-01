@@ -1,0 +1,54 @@
+package com.peachystream.iptv
+
+import android.app.Application
+import android.content.Context
+import com.peachystream.iptv.data.local.AppPreferences
+import com.peachystream.iptv.data.local.PeachyDatabase
+import com.peachystream.iptv.data.remote.TmdbApiClient
+import com.peachystream.iptv.data.remote.XtreamApiClient
+import com.peachystream.iptv.data.repository.IptvRepository
+import com.peachystream.iptv.data.sports.SportsFeedClient
+import com.peachystream.iptv.data.sync.BackgroundSyncScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+class AppContainer(application: Application) {
+    val appContext: Context = application.applicationContext
+
+    val okHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    val database: PeachyDatabase = PeachyDatabase.getInstance(application)
+    val preferences: AppPreferences = AppPreferences(application)
+    val xtreamApiClient: XtreamApiClient = XtreamApiClient(okHttpClient)
+    val tmdbApiClient: TmdbApiClient = TmdbApiClient(okHttpClient)
+    val repository: IptvRepository = IptvRepository(database, okHttpClient, xtreamApiClient)
+    val sportsFeedClient: SportsFeedClient = SportsFeedClient(okHttpClient)
+}
+
+class PeachyStreamApp : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        appScope.launch {
+            runCatching {
+                val settings = container.preferences.playerSettings.first()
+                BackgroundSyncScheduler.applySettings(this@PeachyStreamApp, settings)
+            }
+        }
+    }
+}

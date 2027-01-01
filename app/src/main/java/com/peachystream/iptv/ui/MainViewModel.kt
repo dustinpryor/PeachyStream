@@ -1,0 +1,1118 @@
+package com.peachystream.iptv.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.peachystream.iptv.AppContainer
+import com.peachystream.iptv.data.catchup.CatchupPlaybackRequest
+import com.peachystream.iptv.data.catchup.CatchupProgram
+import com.peachystream.iptv.data.catchup.CatchupUrlBuilder
+import com.peachystream.iptv.data.local.CategoryScope
+import com.peachystream.iptv.data.local.ChannelEntity
+import com.peachystream.iptv.data.local.EpgProgramEntity
+import com.peachystream.iptv.data.local.ParentalPinHelper
+import com.peachystream.iptv.data.local.PlayerSettings
+import com.peachystream.iptv.data.local.PlaylistProfileEntity
+import com.peachystream.iptv.data.local.SeriesEpisodeEntity
+import com.peachystream.iptv.data.local.SportsChannelPinEntity
+import com.peachystream.iptv.data.local.SportsHubPreferences
+import com.peachystream.iptv.data.local.VodItemEntity
+import com.peachystream.iptv.data.local.VodType
+import com.peachystream.iptv.data.remote.VodRichMetadata
+import com.peachystream.iptv.data.sports.GameStatus
+import com.peachystream.iptv.data.sports.SportGame
+import com.peachystream.iptv.data.sports.SportGameWithChannels
+import com.peachystream.iptv.data.sports.SportsChannelMatcher
+import com.peachystream.iptv.data.sports.SportsLeague
+import com.peachystream.iptv.ui.components.EpgGridTimelineHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
+
+enum class MainDestination(val label: String) {
+    LIVE_TV("Live TV"),
+    SPORTS("Sports"),
+    MOVIES("Movies"),
+    SHOWS("Shows"),
+    SETTINGS("Profiles")
+}
+
+data class ChannelNowNext(
+    val current: EpgProgramEntity?,
+    val next: EpgProgramEntity?
+)
+
+data class LiveEpgGridData(
+    val windowStartMs: Long = 0L,
+    val windowEndMs: Long = 0L,
+    val programsByChannelId: Map<Long, List<EpgProgramEntity>> = emptyMap()
+)
+
+data class ListFilterState(
+    val category: String = "All",
+    val query: String = "",
+    val favoritesOnly: Boolean = false,
+    val limit: Int = PAGE_SIZE
+) {
+    companion object {
+        const val PAGE_SIZE = 150
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(private val container: AppContainer) : ViewModel() {
+
+    private val repo = container.repository
+    private val sportsClient = container.sportsFeedClient
+    private val tmdbClient = container.tmdbApiClient
+    private val prefs = container.preferences
+
+    val profiles: StateFlow<List<PlaylistProfileEntity>> = repo.observeProfiles()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val activeProfile: StateFlow<PlaylistProfileEntity?> = repo.observeActiveProfile()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val playerSettings: StateFlow<PlayerSettings> = prefs.playerSettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlayerSettings())
+
+    val sportsPreferences: StateFlow<SportsHubPreferences> = prefs.sportsPreferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsHubPreferences())
+
+    private val _parentalUnlocked = MutableStateFlow(false)
+    val parentalUnlocked: StateFlow<Boolean> = _parentalUnlocked.asStateFlow()
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    private val _syncProgressText = MutableStateFlow<String?>(null)
+    val syncProgressText: StateFlow<String?> = _syncProgressText.asStateFlow()
+
+    private val _isRefreshingSports = MutableStateFlow(false)
+    val isRefreshingSports: StateFlow<Boolean> = _isRefreshingSports.asStateFlow()
+
+    private val _isSyncingShows = MutableStateFlow(false)
+    val isSyncingShows: StateFlow<Boolean> = _isSyncingShows.asStateFlow()
+    private val autoSyncedShowsProfileIds = HashSet<Long>()
+
+    private val _publicSportsGames = MutableStateFlow<List<SportGame>>(emptyList())
+    private val _selectedLeague = MutableStateFlow<SportsLeague?>(null)
+    val selectedLeague: StateFlow<SportsLeague?> = _selectedLeague.asStateFlow()
+
+    // Per-tab SQL filter & pagination state so 100k+ item libraries never load into memory at once
+    private val _liveFilter = MutableStateFlow(ListFilterState(category = "Favorites"))
+    val liveFilter: StateFlow<ListFilterState> = _liveFilter.asStateFlow()
+
+    private val _moviesFilter = MutableStateFlow(ListFilterState())
+    val moviesFilter: StateFlow<ListFilterState> = _moviesFilter.asStateFlow()
+
+    private val _showsFilter = MutableStateFlow(ListFilterState())
+    val showsFilter: StateFlow<ListFilterState> = _showsFilter.asStateFlow()
+
+    private val _sportsChannelSearchResults = MutableStateFlow<List<ChannelEntity>>(emptyList())
+    val sportsChannelSearchResults: StateFlow<List<ChannelEntity>> = _sportsChannelSearchResults.asStateFlow()
+
+    private data class ProfileAccess(
+        val profile: PlaylistProfileEntity?,
+        val hideAdult: Boolean,
+        val blockedCategories: Set<String>
+    )
+
+    private val profileAccess: Flow<ProfileAccess> = combine(activeProfile, parentalUnlocked) { profile, unlocked ->
+        val lockActive = profile != null && profile.parentalLockEnabled && !unlocked
+        val blocked = if (lockActive) {
+            profile?.blockedCategoriesCsv.orEmpty()
+                .split(",")
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        ProfileAccess(profile = profile, hideAdult = lockActive, blockedCategories = blocked)
+    }
+
+    // --- LIVE TV (SQL-backed categories, filtering & pagination) ---
+    val allChannelCategories: StateFlow<List<String>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeAllChannelCategories(p.id, access.hideAdult).map { cats ->
+                cats.filter { it.lowercase() !in access.blockedCategories }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val hiddenChannelCategories: StateFlow<Set<String>> = activeProfile
+        .flatMapLatest { p ->
+            if (p == null) flowOf(emptySet())
+            else repo.observeHiddenCategoryNames(p.id, CategoryScope.LIVE).map { it.toSet() }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val hasCatchupSupport: StateFlow<Boolean> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(false)
+            repo.observeCatchupChannelCount(p.id, access.hideAdult).map { it > 0 }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val channelCategories: StateFlow<List<String>> = combine(
+        profileAccess.flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeChannelCategories(p.id, access.hideAdult).map { cats ->
+                cats.filter {
+                    it.lowercase() !in access.blockedCategories &&
+                        !it.equals("Favorites", ignoreCase = true) &&
+                        !it.equals("Recently Watched", ignoreCase = true) &&
+                        !it.equals("Catch-Up", ignoreCase = true) &&
+                        !it.equals("All", ignoreCase = true)
+                }
+            }
+        },
+        hasCatchupSupport
+    ) { cats, catchupAvailable ->
+        val smartCategories = buildList {
+            add("Favorites")
+            add("Recently Watched")
+            if (catchupAvailable) add("Catch-Up")
+            add("All")
+        }
+        smartCategories + cats
+    }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("Favorites", "Recently Watched", "All"))
+
+    val channels: StateFlow<List<ChannelEntity>> = combine(profileAccess, _liveFilter) { access, filter ->
+        access to filter
+    }.flatMapLatest { (access, filter) ->
+        val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+        repo.observeChannelsFiltered(
+            profileId = p.id,
+            category = filter.category,
+            query = filter.query.trim(),
+            favoritesOnly = filter.favoritesOnly,
+            hideAdult = access.hideAdult,
+            limit = filter.limit
+        ).map { list ->
+            if (access.blockedCategories.isEmpty()) list
+            else list.filter { it.groupTitle.lowercase() !in access.blockedCategories }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val totalFilteredChannels: StateFlow<Int> = combine(profileAccess, _liveFilter) { access, filter ->
+        access to filter
+    }.flatMapLatest { (access, filter) ->
+        val p = access.profile ?: return@flatMapLatest flowOf(0)
+        repo.countChannelsFiltered(
+            profileId = p.id,
+            category = filter.category,
+            query = filter.query.trim(),
+            favoritesOnly = filter.favoritesOnly,
+            hideAdult = access.hideAdult
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    // --- MOVIES (SQL-backed categories, filtering & pagination) ---
+    val allMovieCategories: StateFlow<List<String>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeAllVodCategories(p.id, VodType.MOVIE, access.hideAdult)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val hiddenMovieCategories: StateFlow<Set<String>> = activeProfile
+        .flatMapLatest { p ->
+            if (p == null) flowOf(emptySet())
+            else repo.observeHiddenCategoryNames(p.id, CategoryScope.MOVIE).map { it.toSet() }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val movieCategories: StateFlow<List<String>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeVodCategories(p.id, VodType.MOVIE, access.hideAdult).map { listOf("All") + it }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("All"))
+
+    val movies: StateFlow<List<VodItemEntity>> = combine(profileAccess, _moviesFilter) { access, filter ->
+        access to filter
+    }.flatMapLatest { (access, filter) ->
+        val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+        repo.observeVodFiltered(
+            profileId = p.id,
+            vodType = VodType.MOVIE,
+            category = filter.category,
+            query = filter.query.trim(),
+            favoritesOnly = filter.favoritesOnly,
+            hideAdult = access.hideAdult,
+            limit = filter.limit
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val totalFilteredMovies: StateFlow<Int> = combine(profileAccess, _moviesFilter) { access, filter ->
+        access to filter
+    }.flatMapLatest { (access, filter) ->
+        val p = access.profile ?: return@flatMapLatest flowOf(0)
+        repo.countVodFiltered(
+            profileId = p.id,
+            vodType = VodType.MOVIE,
+            category = filter.category,
+            query = filter.query.trim(),
+            favoritesOnly = filter.favoritesOnly,
+            hideAdult = access.hideAdult
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    // --- SHOWS / SERIES (SQL-backed categories, filtering & pagination) ---
+    val allShowCategories: StateFlow<List<String>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeAllVodCategories(p.id, VodType.SERIES, access.hideAdult)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val hiddenShowCategories: StateFlow<Set<String>> = activeProfile
+        .flatMapLatest { p ->
+            if (p == null) flowOf(emptySet())
+            else repo.observeHiddenCategoryNames(p.id, CategoryScope.SERIES).map { it.toSet() }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val showCategories: StateFlow<List<String>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeVodCategories(p.id, VodType.SERIES, access.hideAdult).map { listOf("All") + it }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("All"))
+
+    val shows: StateFlow<List<VodItemEntity>> = combine(profileAccess, _showsFilter) { access, filter ->
+        access to filter
+    }.flatMapLatest { (access, filter) ->
+        val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+        repo.observeVodFiltered(
+            profileId = p.id,
+            vodType = VodType.SERIES,
+            category = filter.category,
+            query = filter.query.trim(),
+            favoritesOnly = filter.favoritesOnly,
+            hideAdult = access.hideAdult,
+            limit = filter.limit
+        )
+    }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val totalFilteredShows: StateFlow<Int> = combine(profileAccess, _showsFilter) { access, filter ->
+        access to filter
+    }.flatMapLatest { (access, filter) ->
+        val p = access.profile ?: return@flatMapLatest flowOf(0)
+        repo.countVodFiltered(
+            profileId = p.id,
+            vodType = VodType.SERIES,
+            category = filter.category,
+            query = filter.query.trim(),
+            favoritesOnly = filter.favoritesOnly,
+            hideAdult = access.hideAdult
+        )
+    }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val recentlyWatchedMovies: StateFlow<List<VodItemEntity>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeRecentlyWatched(p.id, VodType.MOVIE, access.hideAdult, limit = 15)
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentFavoriteMovies: StateFlow<List<VodItemEntity>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeRecentFavorites(p.id, VodType.MOVIE, access.hideAdult, limit = 10)
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentlyWatchedShows: StateFlow<List<VodItemEntity>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeRecentlyWatched(p.id, VodType.SERIES, access.hideAdult, limit = 15)
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentFavoriteShows: StateFlow<List<VodItemEntity>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeRecentFavorites(p.id, VodType.SERIES, access.hideAdult, limit = 10)
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // --- TARGETED NOW & NEXT EPG FOR VISIBLE CHANNELS ONLY (O(visible) on Dispatchers.IO) ---
+    val channelNowNextMap: StateFlow<Map<Long, ChannelNowNext>> = combine(activeProfile, channels) { profile, visible ->
+        profile to visible
+    }.map { (profile, visible) ->
+        if (profile == null || visible.isEmpty()) return@map emptyMap()
+        val tvgIds = visible.mapNotNull { it.tvgId.takeIf { id -> id.isNotBlank() } }.distinct()
+        if (tvgIds.isEmpty()) return@map emptyMap()
+
+        val now = System.currentTimeMillis()
+        val progs = repo.getProgramsForTvgIds(
+            profileId = profile.id,
+            tvgIds = tvgIds,
+            windowStartMs = now - 3600_000L,
+            windowEndMs = now + 8L * 3600_000L
+        )
+        val byTvg = progs.groupBy { it.channelTvgId.lowercase() }
+        buildMap(visible.size) {
+            for (ch in visible) {
+                val list = byTvg[ch.tvgId.lowercase()] ?: continue
+                val current = list.firstOrNull { now in it.startTimeMs..it.endTimeMs }
+                val next = list.firstOrNull { it.startTimeMs > now }
+                if (current != null || next != null) {
+                    put(ch.id, ChannelNowNext(current, next))
+                }
+            }
+        }
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    // --- LIVE EPG GRID TIMELINE (PAST + FUTURE) FOR VISIBLE CHANNELS WHEN IN GRID MODE ---
+    private val _epgGridShiftHours = MutableStateFlow(0)
+    val epgGridShiftHours: StateFlow<Int> = _epgGridShiftHours.asStateFlow()
+
+    val epgGridData: StateFlow<LiveEpgGridData> = combine(
+        activeProfile,
+        channels,
+        playerSettings.map { it.liveViewMode }.distinctUntilChanged(),
+        _epgGridShiftHours
+    ) { profile, visible, viewMode, shiftHours ->
+        Triple(profile, visible, viewMode to shiftHours)
+    }.map { (profile, visible, modeAndShift) ->
+        val (viewMode, shiftHours) = modeAndShift
+        val now = System.currentTimeMillis()
+        val (windowStartMs, windowEndMs) = EpgGridTimelineHelper.computeWindowBounds(now, shiftHours)
+        if (!viewMode.equals("GRID", ignoreCase = true) || profile == null || visible.isEmpty()) {
+            return@map LiveEpgGridData(windowStartMs = windowStartMs, windowEndMs = windowEndMs)
+        }
+
+        val tvgIds = visible.mapNotNull { it.tvgId.takeIf { id -> id.isNotBlank() } }.distinct()
+        if (tvgIds.isEmpty()) {
+            return@map LiveEpgGridData(windowStartMs = windowStartMs, windowEndMs = windowEndMs)
+        }
+
+        val progs = repo.getProgramsForTvgIds(
+            profileId = profile.id,
+            tvgIds = tvgIds,
+            windowStartMs = windowStartMs,
+            windowEndMs = windowEndMs
+        )
+        val byTvg = progs.groupBy { it.channelTvgId.lowercase() }
+        val byChannelId = buildMap<Long, List<EpgProgramEntity>>(visible.size) {
+            for (ch in visible) {
+                val list = byTvg[ch.tvgId.lowercase()]
+                if (!list.isNullOrEmpty()) {
+                    put(ch.id, list)
+                }
+            }
+        }
+        LiveEpgGridData(
+            windowStartMs = windowStartMs,
+            windowEndMs = windowEndMs,
+            programsByChannelId = byChannelId
+        )
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            EpgGridTimelineHelper.computeWindowBounds(System.currentTimeMillis(), 0)
+                .let { (s, e) -> LiveEpgGridData(windowStartMs = s, windowEndMs = e) }
+        )
+
+    // --- SPORTS HUB (Direct SQL search across 100% of channels & EPG program titles + O(N+M) matching) ---
+    private val _sportsMatchTick = MutableStateFlow(0)
+
+    private val sportsPins: StateFlow<List<SportsChannelPinEntity>> = activeProfile
+        .flatMapLatest { profile ->
+            if (profile == null) flowOf(emptyList()) else repo.observeSportsPins(profile.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val sportsGamesWithChannels: StateFlow<List<SportGameWithChannels>> = combine(
+        profileAccess,
+        _publicSportsGames,
+        sportsPins,
+        hiddenChannelCategories,
+        _sportsMatchTick
+    ) { access, publicGames, pins, _, _ ->
+        Triple(access, publicGames, pins)
+    }.transformLatest { (access, publicGames, pins) ->
+        // Always emit fetched games IMMEDIATELY (0ms) so Sports Hub is never blank while matching
+        emit(
+            publicGames.sortedWith(
+                compareBy<SportGame>(
+                    {
+                        when (it.status) {
+                            GameStatus.LIVE -> 0
+                            GameStatus.UPCOMING -> 1
+                            GameStatus.FINAL -> 2
+                        }
+                    },
+                    { it.startTimeMs }
+                )
+            ).map { SportGameWithChannels(it, emptyList()) }
+        )
+
+        val profile = access.profile ?: return@transformLatest
+        if (publicGames.isEmpty()) return@transformLatest
+
+        val matched = runCatching {
+            val now = System.currentTimeMillis()
+            val (candidateChannels, candidateEpg) = repo.loadSportsMatchingPoolFast(
+                profileId = profile.id,
+                pinnedChannelIds = pins.map { it.channelId },
+                hideAdult = access.hideAdult,
+                windowStartMs = now - 2L * 3600_000L,
+                windowEndMs = now + 18L * 3600_000L
+            )
+            val filteredChannels = if (access.blockedCategories.isEmpty()) {
+                candidateChannels
+            } else {
+                candidateChannels.filter { it.groupTitle.lowercase() !in access.blockedCategories }
+            }
+            SportsChannelMatcher.buildMatchedGames(
+                publicGames = publicGames,
+                channels = filteredChannels,
+                epgPrograms = candidateEpg,
+                pins = pins,
+                nowMs = now
+            )
+        }.getOrNull()
+
+        if (matched != null) {
+            emit(matched)
+        }
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _selectedSeriesEpisodes = MutableStateFlow<List<SeriesEpisodeEntity>>(emptyList())
+    val selectedSeriesEpisodes: StateFlow<List<SeriesEpisodeEntity>> = _selectedSeriesEpisodes.asStateFlow()
+
+    private val _isLoadingEpisodes = MutableStateFlow(false)
+    val isLoadingEpisodes: StateFlow<Boolean> = _isLoadingEpisodes.asStateFlow()
+
+    private val _selectedVodMetadata = MutableStateFlow<VodRichMetadata?>(null)
+    val selectedVodMetadata: StateFlow<VodRichMetadata?> = _selectedVodMetadata.asStateFlow()
+
+    private val _isLoadingVodMetadata = MutableStateFlow(false)
+    val isLoadingVodMetadata: StateFlow<Boolean> = _isLoadingVodMetadata.asStateFlow()
+
+    private val _vodMetadataError = MutableStateFlow<String?>(null)
+    val vodMetadataError: StateFlow<String?> = _vodMetadataError.asStateFlow()
+
+    private var vodMetadataJob: Job? = null
+
+    private val _catchupChannel = MutableStateFlow<ChannelEntity?>(null)
+    val catchupChannel: StateFlow<ChannelEntity?> = _catchupChannel.asStateFlow()
+
+    private val _catchupPrograms = MutableStateFlow<List<CatchupProgram>>(emptyList())
+    val catchupPrograms: StateFlow<List<CatchupProgram>> = _catchupPrograms.asStateFlow()
+
+    private val _isLoadingCatchup = MutableStateFlow(false)
+    val isLoadingCatchup: StateFlow<Boolean> = _isLoadingCatchup.asStateFlow()
+
+    private var catchupJob: Job? = null
+
+    private val _isSessionLoaded = MutableStateFlow(false)
+    val isSessionLoaded: StateFlow<Boolean> = _isSessionLoaded.asStateFlow()
+
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repo.getActiveProfile()
+            _isSessionLoaded.value = true
+        }
+        refreshSportsFeeds()
+    }
+
+    fun openCatchupForChannel(channel: ChannelEntity) {
+        if (channel.catchupDays <= 0) return
+        catchupJob?.cancel()
+        _catchupChannel.value = channel
+        _catchupPrograms.value = emptyList()
+        _isLoadingCatchup.value = true
+        catchupJob = viewModelScope.launch {
+            val programs = runCatching { repo.loadCatchupPrograms(channel) }
+                .getOrElse { CatchupUrlBuilder.buildHourlyFallbackSlots(channel.catchupDays) }
+            if (_catchupChannel.value?.id == channel.id) {
+                _catchupPrograms.value = programs
+                _isLoadingCatchup.value = false
+            }
+        }
+    }
+
+    fun dismissCatchup() {
+        catchupJob?.cancel()
+        _catchupChannel.value = null
+        _catchupPrograms.value = emptyList()
+        _isLoadingCatchup.value = false
+    }
+
+    fun buildCatchupPlayback(channel: ChannelEntity, program: CatchupProgram): CatchupPlaybackRequest? {
+        return CatchupUrlBuilder.buildPlaybackRequest(
+            channel = channel,
+            profile = activeProfile.value,
+            program = program
+        )
+    }
+
+    // --- Filter & Pagination Updates ---
+    fun updateLiveFilter(category: String? = null, query: String? = null, favoritesOnly: Boolean? = null) {
+        val cur = _liveFilter.value
+        _liveFilter.value = cur.copy(
+            category = category ?: cur.category,
+            query = query ?: cur.query,
+            favoritesOnly = favoritesOnly ?: cur.favoritesOnly,
+            limit = ListFilterState.PAGE_SIZE
+        )
+    }
+
+    fun loadMoreLiveChannels() {
+        val cur = _liveFilter.value
+        _liveFilter.value = cur.copy(limit = cur.limit + ListFilterState.PAGE_SIZE)
+    }
+
+    fun updateMoviesFilter(category: String? = null, query: String? = null, favoritesOnly: Boolean? = null) {
+        val cur = _moviesFilter.value
+        _moviesFilter.value = cur.copy(
+            category = category ?: cur.category,
+            query = query ?: cur.query,
+            favoritesOnly = favoritesOnly ?: cur.favoritesOnly,
+            limit = ListFilterState.PAGE_SIZE
+        )
+    }
+
+    fun loadMoreMovies() {
+        val cur = _moviesFilter.value
+        _moviesFilter.value = cur.copy(limit = cur.limit + ListFilterState.PAGE_SIZE)
+    }
+
+    fun updateShowsFilter(category: String? = null, query: String? = null, favoritesOnly: Boolean? = null) {
+        val cur = _showsFilter.value
+        _showsFilter.value = cur.copy(
+            category = category ?: cur.category,
+            query = query ?: cur.query,
+            favoritesOnly = favoritesOnly ?: cur.favoritesOnly,
+            limit = ListFilterState.PAGE_SIZE
+        )
+    }
+
+    fun loadMoreShows() {
+        val cur = _showsFilter.value
+        _showsFilter.value = cur.copy(limit = cur.limit + ListFilterState.PAGE_SIZE)
+    }
+
+    fun searchSportsPickerChannels(query: String) {
+        val p = activeProfile.value ?: return
+        val hideAdult = p.parentalLockEnabled && !_parentalUnlocked.value
+        viewModelScope.launch {
+            if (query.isBlank()) {
+                _sportsChannelSearchResults.value = emptyList()
+            } else {
+                _sportsChannelSearchResults.value = repo.searchChannels(p.id, query.trim(), hideAdult, limit = 50)
+            }
+        }
+    }
+
+    fun clearBanner() {
+        _statusBanner.value = null
+    }
+
+    fun clearAuthError() {
+        _authError.value = null
+    }
+
+    fun selectLeagueFilter(league: SportsLeague?) {
+        _selectedLeague.value = league
+    }
+
+    fun refreshSportsFeeds() {
+        if (_isRefreshingSports.value) return
+        viewModelScope.launch {
+            _isRefreshingSports.value = true
+            try {
+                val fetched = sportsClient.fetchAllLeagues()
+                _publicSportsGames.value = fetched
+            } catch (_: Exception) {
+                // EPG-discovered sports events still remain available offline
+            } finally {
+                _sportsMatchTick.value++
+                _isRefreshingSports.value = false
+            }
+        }
+    }
+
+    fun pinSportsChannel(matchKey: String, channelId: Long) {
+        val profileId = activeProfile.value?.id ?: return
+        viewModelScope.launch {
+            repo.pinSportsChannel(profileId, matchKey, channelId)
+            _statusBanner.value = "Pinned channel for ${matchKey.uppercase()}"
+        }
+    }
+
+    fun toggleChannelFavorite(channel: ChannelEntity) {
+        viewModelScope.launch {
+            repo.toggleChannelFavorite(channel.id, !channel.isFavorite)
+        }
+    }
+
+    fun toggleVodFavorite(item: VodItemEntity) {
+        viewModelScope.launch {
+            repo.toggleVodFavorite(item.id, !item.isFavorite)
+        }
+    }
+
+    fun loadEpisodesForSeries(series: VodItemEntity) {
+        viewModelScope.launch {
+            _isLoadingEpisodes.value = true
+            _selectedSeriesEpisodes.value = emptyList()
+            _selectedSeriesEpisodes.value = repo.loadSeriesEpisodesIfNeeded(series)
+            _isLoadingEpisodes.value = false
+        }
+    }
+
+    fun addM3uUrlProfile(name: String, url: String, epgUrl: String?) {
+        viewModelScope.launch {
+            _isSyncing.value = true
+            _syncProgressText.value = "Downloading M3U playlist..."
+            _authError.value = null
+            val res = repo.addM3uUrlProfile(name, url, epgUrl) { msg ->
+                _syncProgressText.value = msg
+            }
+            _isSyncing.value = false
+            _syncProgressText.value = null
+            res.fold(
+                onSuccess = { profileId ->
+                    resetTabFilters()
+                    _statusBanner.value = "Playlist '$name' synced!"
+                    launchBackgroundEpgSync(profileId)
+                },
+                onFailure = { err ->
+                    val msg = "Failed to load M3U: ${err.message}"
+                    _authError.value = msg
+                    _statusBanner.value = msg
+                }
+            )
+        }
+    }
+
+    fun addLocalM3uProfile(name: String, rawContent: String, epgUrl: String?) {
+        viewModelScope.launch {
+            _isSyncing.value = true
+            _syncProgressText.value = "Parsing local playlist..."
+            _authError.value = null
+            val res = repo.addLocalM3uProfile(name, rawContent, epgUrl) { msg ->
+                _syncProgressText.value = msg
+            }
+            _isSyncing.value = false
+            _syncProgressText.value = null
+            res.fold(
+                onSuccess = { profileId ->
+                    resetTabFilters()
+                    _statusBanner.value = "Imported local playlist '$name'!"
+                    launchBackgroundEpgSync(profileId)
+                },
+                onFailure = { err ->
+                    val msg = "Import failed: ${err.message}"
+                    _authError.value = msg
+                    _statusBanner.value = msg
+                }
+            )
+        }
+    }
+
+    fun addXtreamProfile(name: String, server: String, username: String, password: String, epgUrl: String?) {
+        viewModelScope.launch {
+            _isSyncing.value = true
+            _syncProgressText.value = "Connecting to Xtream server..."
+            _authError.value = null
+            val res = repo.addXtreamProfile(name, server, username, password, epgUrl) { msg ->
+                _syncProgressText.value = msg
+            }
+            _isSyncing.value = false
+            _syncProgressText.value = null
+            res.fold(
+                onSuccess = { profileId ->
+                    resetTabFilters()
+                    _statusBanner.value = "Signed into '$name'! Syncing EPG in background..."
+                    launchBackgroundEpgSync(profileId)
+                },
+                onFailure = { err ->
+                    val msg = "Login failed: ${err.message}"
+                    _authError.value = msg
+                    _statusBanner.value = msg
+                }
+            )
+        }
+    }
+
+    private fun launchBackgroundEpgSync(profileId: Long) {
+        viewModelScope.launch {
+            repo.syncXmltvForActiveProfile(profileId)
+            _sportsMatchTick.value++
+        }
+    }
+
+    private fun resetTabFilters() {
+        _liveFilter.value = ListFilterState(category = "Favorites")
+        _moviesFilter.value = ListFilterState()
+        _showsFilter.value = ListFilterState()
+    }
+
+    fun switchProfile(profileId: Long) {
+        viewModelScope.launch {
+            _parentalUnlocked.value = false
+            _authError.value = null
+            resetTabFilters()
+            repo.switchProfile(profileId)
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            _parentalUnlocked.value = false
+            _authError.value = null
+            resetTabFilters()
+            repo.signOut()
+        }
+    }
+
+    fun deleteProfile(profileId: Long) {
+        viewModelScope.launch {
+            resetTabFilters()
+            repo.deleteProfile(profileId)
+            _statusBanner.value = "Profile removed"
+        }
+    }
+
+    fun syncActiveProfile() {
+        val id = activeProfile.value?.id ?: return
+        viewModelScope.launch {
+            _isSyncing.value = true
+            _syncProgressText.value = "Starting playlist sync..."
+            val res = repo.syncProfile(id, includeEpg = true) { msg ->
+                _syncProgressText.value = msg
+            }
+            _isSyncing.value = false
+            _syncProgressText.value = null
+            _statusBanner.value = res.fold(
+                onSuccess = { it },
+                onFailure = { "Sync error: ${it.message}" }
+            )
+        }
+    }
+
+    fun setLiveViewMode(mode: String) {
+        viewModelScope.launch {
+            prefs.setLiveViewMode(mode)
+        }
+    }
+
+    fun shiftEpgGridTimeline(deltaHours: Int) {
+        _epgGridShiftHours.value = (_epgGridShiftHours.value + deltaHours).coerceIn(-168, 72)
+    }
+
+    fun jumpEpgGridToNow() {
+        _epgGridShiftHours.value = 0
+    }
+
+    fun syncShowsOnly(force: Boolean = false) {
+        val id = activeProfile.value?.id ?: return
+        if (_isSyncing.value || _isSyncingShows.value) return
+        if (!force && id in autoSyncedShowsProfileIds) return
+        autoSyncedShowsProfileIds.add(id)
+
+        viewModelScope.launch {
+            // Avoid flashing a sync spinner or re-syncing if Shows are already loaded in Room
+            if (!force && repo.countVodByType(id, VodType.SERIES) > 0) {
+                return@launch
+            }
+            _isSyncingShows.value = true
+            _syncProgressText.value = "Syncing Shows..."
+            val res = repo.syncSeriesOnly(id, onlyIfEmpty = !force) { msg ->
+                _syncProgressText.value = msg
+            }
+            _isSyncingShows.value = false
+            _syncProgressText.value = null
+            res.fold(
+                onSuccess = { count ->
+                    if (force || count > 0) {
+                        _statusBanner.value = if (count > 0) {
+                            "Synced $count shows!"
+                        } else {
+                            "No shows returned by your playlist provider."
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    if (force) {
+                        _statusBanner.value = "Shows sync failed: ${err.message}"
+                    }
+                }
+            )
+        }
+    }
+
+    fun updateEpgAndSync(epgUrl: String) {
+        val id = activeProfile.value?.id ?: return
+        viewModelScope.launch {
+            _isSyncing.value = true
+            _syncProgressText.value = "Downloading XMLTV EPG..."
+            val res = repo.updateEpgUrlAndSync(id, epgUrl)
+            _isSyncing.value = false
+            _syncProgressText.value = null
+            _statusBanner.value = res.fold(
+                onSuccess = { "Synced $it EPG programs" },
+                onFailure = { "EPG sync failed: ${it.message}" }
+            )
+        }
+    }
+
+    fun configureParentalLock(enabled: Boolean, newPin: String?, blockedCategories: Set<String>?) {
+        val id = activeProfile.value?.id ?: return
+        viewModelScope.launch {
+            repo.updateParentalControls(id, enabled, newPin, blockedCategories)
+            if (enabled) _parentalUnlocked.value = false
+            _statusBanner.value = if (enabled) "Parental controls enabled" else "Parental controls disabled"
+        }
+    }
+
+    fun attemptUnlockParental(pin: String): Boolean {
+        val profile = activeProfile.value ?: return false
+        val ok = ParentalPinHelper.verifyPin(pin, profile.parentalPinHash)
+        if (ok) {
+            _parentalUnlocked.value = true
+            _statusBanner.value = "Parental lock unlocked for this session"
+        }
+        return ok
+    }
+
+    fun relockParental() {
+        _parentalUnlocked.value = false
+        _statusBanner.value = "Parental lock re-engaged"
+    }
+
+    fun setAutoPip(enabled: Boolean) {
+        viewModelScope.launch { prefs.setAutoPip(enabled) }
+    }
+
+    fun setResizeMode(mode: Int) {
+        viewModelScope.launch { prefs.setResizeMode(mode) }
+    }
+
+    fun setHardwareDecoder(enabled: Boolean) {
+        viewModelScope.launch { prefs.setHardwareDecoder(enabled) }
+    }
+
+    fun setCategoryHidden(scope: CategoryScope, categoryName: String, hidden: Boolean) {
+        val id = activeProfile.value?.id ?: return
+        viewModelScope.launch {
+            repo.setCategoryHidden(id, scope, categoryName, hidden)
+            if (hidden) resetSelectedCategoryIfMatches(scope, setOf(categoryName))
+        }
+    }
+
+    fun hideCategories(scope: CategoryScope, categories: List<String>) {
+        val id = activeProfile.value?.id ?: return
+        if (categories.isEmpty()) return
+        viewModelScope.launch {
+            repo.hideCategories(id, scope, categories)
+            resetSelectedCategoryIfMatches(scope, categories.toSet())
+            _statusBanner.value = "Hidden ${categories.size} ${scope.label} categories"
+        }
+    }
+
+    fun unhideCategories(scope: CategoryScope, categories: List<String>) {
+        val id = activeProfile.value?.id ?: return
+        if (categories.isEmpty()) return
+        viewModelScope.launch {
+            repo.unhideCategories(id, scope, categories)
+            _statusBanner.value = "Restored ${categories.size} ${scope.label} categories"
+        }
+    }
+
+    fun unhideAllCategories(scope: CategoryScope) {
+        val id = activeProfile.value?.id ?: return
+        viewModelScope.launch {
+            repo.unhideAllCategories(id, scope)
+            _statusBanner.value = "All ${scope.label} categories visible"
+        }
+    }
+
+    private fun resetSelectedCategoryIfMatches(scope: CategoryScope, hiddenNames: Set<String>) {
+        when (scope) {
+            CategoryScope.LIVE -> if (_liveFilter.value.category in hiddenNames) {
+                _liveFilter.value = _liveFilter.value.copy(category = "All", limit = ListFilterState.PAGE_SIZE)
+            }
+            CategoryScope.MOVIE -> if (_moviesFilter.value.category in hiddenNames) {
+                _moviesFilter.value = _moviesFilter.value.copy(category = "All", limit = ListFilterState.PAGE_SIZE)
+            }
+            CategoryScope.SERIES -> if (_showsFilter.value.category in hiddenNames) {
+                _showsFilter.value = _showsFilter.value.copy(category = "All", limit = ListFilterState.PAGE_SIZE)
+            }
+        }
+    }
+
+    fun setSportsLeagueHidden(league: SportsLeague, hidden: Boolean) {
+        viewModelScope.launch {
+            prefs.setLeagueHidden(league.name, hidden)
+            if (hidden && _selectedLeague.value == league) {
+                _selectedLeague.value = null
+            }
+        }
+    }
+
+    fun clearHiddenSportsLeagues() {
+        viewModelScope.launch { prefs.clearHiddenLeagues() }
+    }
+
+    fun setSportsLeagueFavorite(league: SportsLeague, favorite: Boolean) {
+        viewModelScope.launch { prefs.setLeagueFavorite(league.name, favorite) }
+    }
+
+    fun toggleFavoriteSportsTeam(teamName: String) {
+        viewModelScope.launch { prefs.toggleFavoriteTeam(teamName) }
+    }
+
+    fun setThemeId(themeId: String) {
+        viewModelScope.launch { prefs.setThemeId(themeId) }
+    }
+
+    fun setTmdbApiKey(apiKey: String) {
+        viewModelScope.launch {
+            val cleaned = apiKey.trim()
+            prefs.setTmdbApiKey(cleaned)
+            tmdbClient.clearCache()
+            _statusBanner.value = if (cleaned.isNotBlank()) {
+                "TMDB API key saved! Movies & Shows will show full cast, directors & info."
+            } else {
+                "TMDB API key cleared."
+            }
+        }
+    }
+
+    fun setAutoSyncPlaylist(enabled: Boolean, intervalHours: Int) {
+        viewModelScope.launch {
+            val safeHours = intervalHours.coerceIn(1, 168)
+            prefs.setAutoSyncPlaylist(enabled, safeHours)
+            com.peachystream.iptv.data.sync.BackgroundSyncScheduler.schedulePlaylistSync(
+                context = container.appContext,
+                enabled = enabled,
+                intervalHours = safeHours
+            )
+            _statusBanner.value = if (enabled) {
+                "Playlist auto-sync scheduled every ${safeHours}h in background"
+            } else {
+                "Playlist background auto-sync turned off"
+            }
+        }
+    }
+
+    fun setAutoSyncEpg(enabled: Boolean, intervalHours: Int) {
+        viewModelScope.launch {
+            val safeHours = intervalHours.coerceIn(1, 168)
+            prefs.setAutoSyncEpg(enabled, safeHours)
+            com.peachystream.iptv.data.sync.BackgroundSyncScheduler.scheduleEpgSync(
+                context = container.appContext,
+                enabled = enabled,
+                intervalHours = safeHours
+            )
+            _statusBanner.value = if (enabled) {
+                "EPG auto-sync scheduled every ${safeHours}h in background"
+            } else {
+                "EPG background auto-sync turned off"
+            }
+        }
+    }
+
+    fun loadVodMetadata(item: VodItemEntity) {
+        vodMetadataJob?.cancel()
+        _selectedVodMetadata.value = null
+        _vodMetadataError.value = null
+        vodMetadataJob = viewModelScope.launch {
+            _isLoadingVodMetadata.value = true
+            try {
+                val vodType = runCatching { VodType.valueOf(item.vodType) }.getOrDefault(VodType.MOVIE)
+                val apiKey = playerSettings.value.tmdbApiKey.trim()
+
+                var tmdbMeta: VodRichMetadata? = null
+                if (apiKey.isNotBlank()) {
+                    val res = tmdbClient.fetchVodDetails(
+                        rawTitle = item.name,
+                        yearHint = item.releaseYear,
+                        vodType = vodType,
+                        apiKey = apiKey
+                    )
+                    res.fold(
+                        onSuccess = { tmdbMeta = it },
+                        onFailure = { err -> _vodMetadataError.value = err.message }
+                    )
+                }
+
+                // Fetch Xtream VOD/Series metadata when TMDB isn't configured or returned incomplete fields
+                val needFallback = tmdbMeta == null ||
+                    tmdbMeta!!.overview.isBlank() ||
+                    tmdbMeta!!.cast.isEmpty()
+                val xtreamMeta = if (needFallback) {
+                    repo.fetchXtreamVodMetadata(item)
+                } else {
+                    null
+                }
+
+                _selectedVodMetadata.value = when {
+                    tmdbMeta != null -> tmdbMeta!!.mergeWithFallback(xtreamMeta)
+                    else -> xtreamMeta
+                }
+            } finally {
+                _isLoadingVodMetadata.value = false
+            }
+        }
+    }
+
+    fun clearVodMetadata() {
+        vodMetadataJob?.cancel()
+        _selectedVodMetadata.value = null
+        _vodMetadataError.value = null
+        _isLoadingVodMetadata.value = false
+    }
+
+    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return MainViewModel(container) as T
+        }
+    }
+}

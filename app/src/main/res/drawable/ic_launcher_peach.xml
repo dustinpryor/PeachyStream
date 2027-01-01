@@ -1,0 +1,5 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_peach_logo_background" />
+    <item android:drawable="@drawable/ic_peach_stem_leaves" />
+    <item android:drawable="@drawable/ic_peach_body" />
+</layer-list>

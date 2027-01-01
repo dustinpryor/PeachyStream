@@ -1,0 +1,910 @@
+package com.peachystream.iptv.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.peachystream.iptv.data.catchup.CatchupProgram
+import com.peachystream.iptv.data.local.ChannelEntity
+import com.peachystream.iptv.data.local.EpgProgramEntity
+import com.peachystream.iptv.ui.ChannelNowNext
+import com.peachystream.iptv.ui.ListFilterState
+import com.peachystream.iptv.ui.components.LiveEpgGridView
+import com.peachystream.iptv.ui.theme.PeachyColors
+import com.peachystream.iptv.ui.theme.tvFocusHighlight
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun LiveTvScreen(
+    channels: List<ChannelEntity>,
+    totalCount: Int,
+    categories: List<String>,
+    hiddenCategoryCount: Int,
+    filterState: ListFilterState,
+    nowNextMap: Map<Long, ChannelNowNext>,
+    liveViewMode: String = "CARDS",
+    epgGridProgramsByChannelId: Map<Long, List<EpgProgramEntity>> = emptyMap(),
+    epgGridWindowStartMs: Long = 0L,
+    epgGridWindowEndMs: Long = 0L,
+    epgGridShiftHours: Int = 0,
+    catchupChannel: ChannelEntity? = null,
+    catchupPrograms: List<CatchupProgram> = emptyList(),
+    isLoadingCatchup: Boolean = false,
+    onSetLiveViewMode: (String) -> Unit = {},
+    onShiftEpgGridTimeline: (Int) -> Unit = {},
+    onJumpEpgGridToNow: () -> Unit = {},
+    onSearchChange: (String) -> Unit,
+    onCategorySelect: (String) -> Unit,
+    onToggleFavoritesOnly: (Boolean) -> Unit,
+    onManageCategories: () -> Unit,
+    onLoadMore: () -> Unit,
+    onChannelClick: (ChannelEntity) -> Unit,
+    onOpenCatchup: (ChannelEntity) -> Unit = {},
+    onDismissCatchup: () -> Unit = {},
+    onPlayCatchupProgram: (ChannelEntity, CatchupProgram) -> Unit = { _, _ -> },
+    onToggleFavorite: (ChannelEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val searchQuery = filterState.query
+    val selectedCategory = filterState.category
+    val isGridMode = liveViewMode.equals("GRID", ignoreCase = true)
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(PeachyColors.ObsidianBg)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = "Live TV",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PeachyColors.TextPrimary
+                )
+                Text(
+                    text = if (hiddenCategoryCount > 0) {
+                        "$totalCount channels • $hiddenCategoryCount cats hidden"
+                    } else {
+                        "$totalCount channels ready to stream"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PeachyColors.TextSecondary
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = isGridMode,
+                    onClick = { onSetLiveViewMode(if (isGridMode) "CARDS" else "GRID") },
+                    label = { Text("EPG Grid") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.GridView,
+                            contentDescription = "Toggle EPG Grid View",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = PeachyColors.SurfaceDark,
+                        labelColor = PeachyColors.TextSecondary,
+                        selectedContainerColor = PeachyColors.PeachPrimary.copy(alpha = 0.22f),
+                        selectedLabelColor = PeachyColors.PeachSoft,
+                        selectedLeadingIconColor = PeachyColors.PeachPrimary
+                    ),
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                )
+                IconButton(
+                    onClick = onManageCategories,
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VisibilityOff,
+                        contentDescription = "Hide categories",
+                        tint = if (hiddenCategoryCount > 0) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            placeholder = { Text("Search channels or groups...", color = PeachyColors.TextSecondary) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = PeachyColors.PeachPrimary) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchChange("") }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear", tint = PeachyColors.TextSecondary)
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = PeachyColors.PeachPrimary,
+                unfocusedBorderColor = PeachyColors.BorderSubtle,
+                focusedContainerColor = PeachyColors.SurfaceDark,
+                unfocusedContainerColor = PeachyColors.SurfaceDark
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp)
+        ) {
+            items(categories) { category ->
+                val isSelected = selectedCategory == category
+                val isFavoritesCat = category == "Favorites"
+                val isRecentCat = category == "Recently Watched"
+                val isCatchupCat = category == "Catch-Up"
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onCategorySelect(category) },
+                    label = { Text(category) },
+                    leadingIcon = when {
+                        isFavoritesCat -> {
+                            {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                    contentDescription = null,
+                                    tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.AmberStar,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        isRecentCat -> {
+                            {
+                                Icon(
+                                    imageVector = Icons.Filled.History,
+                                    contentDescription = null,
+                                    tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        isCatchupCat -> {
+                            {
+                                Icon(
+                                    imageVector = Icons.Filled.Replay,
+                                    contentDescription = null,
+                                    tint = if (isSelected) PeachyColors.OnPrimary else PeachyColors.PeachPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        else -> null
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = PeachyColors.SurfaceDark,
+                        labelColor = PeachyColors.TextSecondary,
+                        selectedContainerColor = PeachyColors.PeachPrimary,
+                        selectedLabelColor = PeachyColors.OnPrimary
+                    ),
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (channels.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = when (selectedCategory) {
+                            "Favorites" -> Icons.Outlined.StarBorder
+                            "Recently Watched" -> Icons.Filled.History
+                            "Catch-Up" -> Icons.Filled.Replay
+                            else -> Icons.Filled.LiveTv
+                        },
+                        contentDescription = null,
+                        tint = PeachyColors.PeachPrimary.copy(alpha = 0.5f),
+                        modifier = Modifier.size(52.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = when (selectedCategory) {
+                            "Favorites" -> "No favorite channels yet"
+                            "Recently Watched" -> "No recently watched channels"
+                            "Catch-Up" -> "No catch-up channels found"
+                            else -> "No matching channels"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = PeachyColors.TextPrimary
+                    )
+                    Text(
+                        text = when (selectedCategory) {
+                            "Favorites" -> "Tap the star on any channel to pin it here."
+                            "Recently Watched" -> "Channels you watch in Live TV or Sports will appear here."
+                            "Catch-Up" -> "Try clearing your search or switching to All channels."
+                            else -> "Try another category or search term."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PeachyColors.TextSecondary
+                    )
+                    if (selectedCategory == "Favorites" || selectedCategory == "Recently Watched" || selectedCategory == "Catch-Up") {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = { onCategorySelect("All") },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
+                        ) {
+                            Text("Browse All Channels")
+                        }
+                    }
+                }
+            }
+        } else if (isGridMode) {
+            LiveEpgGridView(
+                channels = channels,
+                totalCount = totalCount,
+                epgProgramsByChannelId = epgGridProgramsByChannelId,
+                windowStartMs = epgGridWindowStartMs,
+                windowEndMs = epgGridWindowEndMs,
+                shiftHours = epgGridShiftHours,
+                onShiftTimeline = onShiftEpgGridTimeline,
+                onJumpToNow = onJumpEpgGridToNow,
+                onLoadMore = onLoadMore,
+                onWatchLive = onChannelClick,
+                onPlayCatchupProgram = onPlayCatchupProgram,
+                onOpenCatchup = onOpenCatchup,
+                onToggleFavorite = onToggleFavorite,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 290.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(channels, key = { it.id }) { channel ->
+                    ChannelCard(
+                        channel = channel,
+                        nowNext = nowNextMap[channel.id],
+                        onClick = { onChannelClick(channel) },
+                        onOpenCatchup = { onOpenCatchup(channel) },
+                        onToggleFavorite = { onToggleFavorite(channel) }
+                    )
+                }
+                if (channels.size < totalCount) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            OutlinedButton(
+                                onClick = onLoadMore,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
+                            ) {
+                                Text("Load More (${channels.size} of $totalCount)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (catchupChannel != null) {
+        CatchupProgramsDialog(
+            channel = catchupChannel,
+            programs = catchupPrograms,
+            isLoading = isLoadingCatchup,
+            onWatchLive = {
+                onDismissCatchup()
+                onChannelClick(catchupChannel)
+            },
+            onSelectProgram = { program ->
+                onPlayCatchupProgram(catchupChannel, program)
+            },
+            onDismiss = onDismissCatchup
+        )
+    }
+}
+
+@Composable
+private fun ChannelCard(
+    channel: ChannelEntity,
+    nowNext: ChannelNowNext?,
+    onClick: () -> Unit,
+    onOpenCatchup: () -> Unit,
+    onToggleFavorite: () -> Unit
+) {
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
+    val currentProg = nowNext?.current
+    val nextProg = nowNext?.next
+    val nowMs = System.currentTimeMillis()
+    val progress = if (currentProg != null && currentProg.endTimeMs > currentProg.startTimeMs) {
+        ((nowMs - currentProg.startTimeMs).toFloat() / (currentProg.endTimeMs - currentProg.startTimeMs).toFloat())
+            .coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusHighlight(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(PeachyColors.SurfaceElevated, PeachyColors.SurfaceHighlight)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!channel.logoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = channel.logoUrl,
+                            contentDescription = channel.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp)
+                        )
+                    } else {
+                        Text(
+                            text = channel.name.take(2).uppercase(),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PeachyColors.PeachPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "#${channel.channelNumber}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PeachyColors.PeachPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = channel.groupTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PeachyColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = channel.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = PeachyColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = "Favorite",
+                        tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (currentProg != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(PeachyColors.LiveEmerald)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = currentProg.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PeachyColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = timeFmt.format(Date(currentProg.endTimeMs)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PeachyColors.TextSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = PeachyColors.PeachPrimary,
+                    trackColor = PeachyColors.SurfaceHighlight,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                )
+                if (nextProg != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Next (${timeFmt.format(Date(nextProg.startTimeMs))}): ${nextProg.title}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PeachyColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Live stream available",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PeachyColors.TextSecondary
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = "Play",
+                        tint = PeachyColors.PeachPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (channel.catchupDays > 0) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = PeachyColors.PeachPrimary.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, PeachyColors.PeachPrimary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenCatchup)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Replay,
+                                contentDescription = "Catch-Up",
+                                tint = PeachyColors.PeachPrimary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Catch-Up • ${channel.catchupDays}d",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PeachyColors.PeachPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatchupProgramsDialog(
+    channel: ChannelEntity,
+    programs: List<CatchupProgram>,
+    isLoading: Boolean,
+    onWatchLive: () -> Unit,
+    onSelectProgram: (CatchupProgram) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
+    val dayKeyFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    val dayLabelFmt = remember { SimpleDateFormat("EEE, MMM d", Locale.US) }
+
+    val groupedByDay = remember(programs) {
+        val nowCal = Calendar.getInstance()
+        val todayKey = dayKeyFmt.format(nowCal.time)
+        nowCal.add(Calendar.DAY_OF_YEAR, -1)
+        val yesterdayKey = dayKeyFmt.format(nowCal.time)
+
+        val buckets = LinkedHashMap<String, Pair<String, MutableList<CatchupProgram>>>()
+        for (prog in programs) {
+            val d = Date(prog.startTimeMs)
+            val key = dayKeyFmt.format(d)
+            val label = when (key) {
+                todayKey -> "Today"
+                yesterdayKey -> "Yesterday"
+                else -> dayLabelFmt.format(d)
+            }
+            val entry = buckets.getOrPut(key) { label to mutableListOf() }
+            entry.second.add(prog)
+        }
+        buckets.entries.map { Triple(it.key, it.value.first, it.value.second.toList()) }
+    }
+
+    var selectedDayKey by remember(groupedByDay) {
+        mutableStateOf(groupedByDay.firstOrNull()?.first.orEmpty())
+    }
+    val visiblePrograms = remember(groupedByDay, selectedDayKey) {
+        groupedByDay.firstOrNull { it.first == selectedDayKey }?.third
+            ?: groupedByDay.firstOrNull()?.third
+            ?: emptyList()
+    }
+    val isSyntheticGuide = remember(programs) { programs.isNotEmpty() && programs.all { it.isSyntheticSlot } }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = PeachyColors.SurfaceDark,
+            border = BorderStroke(1.dp, PeachyColors.BorderSubtle),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 640.dp)
+                .fillMaxHeight(0.84f)
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(18.dp)) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PeachyColors.SurfaceElevated),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!channel.logoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = channel.logoUrl,
+                                contentDescription = channel.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(4.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Replay,
+                                contentDescription = null,
+                                tint = PeachyColors.PeachPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = channel.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = PeachyColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Catch-Up Archive • Up to ${channel.catchupDays} ${if (channel.catchupDays == 1) "day" else "days"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PeachyColors.PeachPrimary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onWatchLive,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                    ) {
+                        Text("Live", style = MaterialTheme.typography.labelLarge)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Close",
+                            tint = PeachyColors.TextSecondary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = PeachyColors.BorderSubtle)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                when {
+                    isLoading -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(color = PeachyColors.PeachPrimary)
+                                Text(
+                                    text = "Loading catch-up guide...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = PeachyColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    groupedByDay.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = Icons.Filled.Replay,
+                                    contentDescription = null,
+                                    tint = PeachyColors.TextSecondary,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "No archived programs available",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = PeachyColors.TextPrimary
+                                )
+                                Text(
+                                    text = "Your provider did not report catch-up listings for this channel.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = PeachyColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp)
+                        ) {
+                            items(groupedByDay, key = { it.first }) { (dayKey, dayLabel, list) ->
+                                val selected = dayKey == selectedDayKey
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedDayKey = dayKey },
+                                    label = { Text("$dayLabel (${list.size})") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = PeachyColors.SurfaceElevated,
+                                        labelColor = PeachyColors.TextSecondary,
+                                        selectedContainerColor = PeachyColors.PeachPrimary,
+                                        selectedLabelColor = PeachyColors.OnPrimary
+                                    ),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                )
+                            }
+                        }
+
+                        if (isSyntheticGuide) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                color = PeachyColors.SurfaceElevated,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "No past EPG schedule found for this channel — choose any hourly replay block below.",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PeachyColors.TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(visiblePrograms, key = { it.id }) { program ->
+                                val durationMin = ((program.endTimeMs - program.startTimeMs) / 60_000L).coerceAtLeast(1L)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = PeachyColors.SurfaceElevated,
+                                    border = if (program.isNowPlaying) {
+                                        BorderStroke(1.dp, PeachyColors.PeachPrimary.copy(alpha = 0.5f))
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusHighlight(RoundedCornerShape(14.dp))
+                                        .clickable { onSelectProgram(program) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${timeFmt.format(Date(program.startTimeMs))} – ${timeFmt.format(Date(program.endTimeMs))}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = PeachyColors.PeachPrimary,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "${durationMin}m",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = PeachyColors.TextSecondary
+                                                )
+                                                if (program.isNowPlaying) {
+                                                    Surface(
+                                                        color = PeachyColors.LiveEmerald.copy(alpha = 0.2f),
+                                                        shape = RoundedCornerShape(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Watch from start",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = PeachyColors.LiveEmerald,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Text(
+                                                text = program.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = PeachyColors.TextPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (program.description.isNotBlank() && !program.isSyntheticSlot) {
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = program.description,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = PeachyColors.TextSecondary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(PeachyColors.PeachPrimary.copy(alpha = 0.18f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PlayArrow,
+                                                contentDescription = "Play Catch-Up",
+                                                tint = PeachyColors.PeachPrimary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

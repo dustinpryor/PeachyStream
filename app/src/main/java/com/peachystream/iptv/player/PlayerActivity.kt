@@ -1,0 +1,1114 @@
+package com.peachystream.iptv.player
+
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.peachystream.iptv.PeachyStreamApp
+import com.peachystream.iptv.data.local.ChannelEntity
+import com.peachystream.iptv.ui.theme.PeachyColors
+import com.peachystream.iptv.ui.theme.PeachyStreamTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+data class TrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val isSelected: Boolean,
+    val trackGroup: Tracks.Group
+)
+
+@OptIn(UnstableApi::class)
+class PlayerActivity : ComponentActivity() {
+
+    private var exoPlayer: ExoPlayer? = null
+    private var isInPip by mutableStateOf(false)
+    private var showControls by mutableStateOf(true)
+    private var currentTitle by mutableStateOf("")
+    private var currentSubtitle by mutableStateOf("")
+    private var currentStreamUrl by mutableStateOf("")
+    private var fallbackStreamUrl: String? = null
+    private var triedFallbackUrl = false
+    private var isLiveStream by mutableStateOf(true)
+    private var isCatchupStream by mutableStateOf(false)
+    private var isPlaying by mutableStateOf(true)
+    private var isBuffering by mutableStateOf(true)
+    private var errorText by mutableStateOf<String?>(null)
+    private var currentPositionMs by mutableLongStateOf(0L)
+    private var durationMs by mutableLongStateOf(0L)
+    private var resizeModeIndex by mutableIntStateOf(0) // 0=FIT, 1=FILL, 2=ZOOM
+    private var playbackSpeed by mutableFloatStateOf(1f)
+    private var audioTracks by mutableStateOf<List<TrackOption>>(emptyList())
+    private var subtitleTracks by mutableStateOf<List<TrackOption>>(emptyList())
+    private var subtitlesDisabled by mutableStateOf(false)
+    private var liveChannels by mutableStateOf<List<ChannelEntity>>(emptyList())
+    private var activeChannelIndex by mutableIntStateOf(-1)
+    private var showChannelDrawer by mutableStateOf(false)
+    private var showTrackDialog by mutableStateOf<String?>(null) // "AUDIO" or "SUBTITLE"
+    private var activeThemeId by mutableStateOf("PEACH_GLOW")
+    private var autoPipEnabled = true
+
+    private var vodId: Long = -1L
+    private var episodeId: Long = -1L
+    private var seriesId: Long = -1L
+    private var initialResumeMs: Long = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBars()
+
+        val app = application as PeachyStreamApp
+        val container = app.container
+
+        currentTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        currentSubtitle = intent.getStringExtra(EXTRA_SUBTITLE).orEmpty()
+        currentStreamUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty()
+        fallbackStreamUrl = intent.getStringExtra(EXTRA_FALLBACK_STREAM_URL)?.takeIf { it.isNotBlank() }
+        triedFallbackUrl = false
+        isLiveStream = intent.getBooleanExtra(EXTRA_IS_LIVE, true)
+        isCatchupStream = intent.getBooleanExtra(EXTRA_IS_CATCHUP, false)
+        vodId = intent.getLongExtra(EXTRA_VOD_ID, -1L)
+        episodeId = intent.getLongExtra(EXTRA_EPISODE_ID, -1L)
+        seriesId = intent.getLongExtra(EXTRA_SERIES_ID, -1L)
+        initialResumeMs = intent.getLongExtra(EXTRA_RESUME_MS, 0L)
+        val channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, -1L)
+        val userAgent = intent.getStringExtra(EXTRA_USER_AGENT)
+        val referrer = intent.getStringExtra(EXTRA_REFERRER)
+
+        lifecycleScope.launch {
+            val settings = container.preferences.playerSettings.first()
+            autoPipEnabled = settings.autoPipEnabled
+            resizeModeIndex = settings.preferredResizeMode
+            activeThemeId = settings.themeId
+
+            if (isLiveStream) {
+                if (channelId > 0L) {
+                    container.repository.markChannelWatched(channelId)
+                }
+                val activeProfile = container.repository.getActiveProfile()
+                if (activeProfile != null) {
+                    val currentCh = if (channelId > 0L) container.repository.getChannelById(channelId) else null
+                    val list = container.repository.getChannelsForPlayer(activeProfile.id, currentCh?.groupTitle)
+                    liveChannels = list
+                    activeChannelIndex = list.indexOfFirst { it.id == channelId }
+                }
+            } else if (isCatchupStream) {
+                if (channelId > 0L) {
+                    container.repository.markChannelWatched(channelId)
+                }
+            } else {
+                val targetVodId = if (seriesId > 0L) seriesId else vodId
+                if (targetVodId > 0L) {
+                    container.repository.markVodWatched(targetVodId)
+                }
+            }
+        }
+
+        val headers = buildMap {
+            if (!referrer.isNullOrBlank()) put("Referer", referrer)
+        }
+        val dataSourceFactory = OkHttpDataSource.Factory(container.okHttpClient)
+            .setUserAgent(userAgent?.takeIf { it.isNotBlank() } ?: "PeachyStream/1.0 (Android; IPTV)")
+            .setDefaultRequestProperties(headers)
+
+        val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+        exoPlayer = player
+
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    errorText = null
+                    durationMs = player.duration.coerceAtLeast(0L)
+                }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                refreshAvailableTracks(tracks)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val fallback = fallbackStreamUrl
+                if (!triedFallbackUrl && !fallback.isNullOrBlank() && fallback != currentStreamUrl) {
+                    triedFallbackUrl = true
+                    currentStreamUrl = fallback
+                    errorText = null
+                    isBuffering = true
+                    playMedia(fallback, startPositionMs = 0L)
+                    return
+                }
+                isBuffering = false
+                errorText = "Stream error: ${error.errorCodeName} (${error.localizedMessage ?: "Unable to play"})"
+            }
+        })
+
+        playMedia(currentStreamUrl, startPositionMs = if (!isLiveStream) initialResumeMs else 0L)
+
+        setContent {
+            PeachyStreamTheme(themeId = activeThemeId) {
+                LaunchedEffect(showControls, isPlaying, showChannelDrawer, showTrackDialog) {
+                    if (showControls && isPlaying && !showChannelDrawer && showTrackDialog == null) {
+                        delay(4500)
+                        showControls = false
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        exoPlayer?.let { p ->
+                            currentPositionMs = p.currentPosition.coerceAtLeast(0L)
+                            val dur = p.duration
+                            if (dur > 0L) durationMs = dur
+                        }
+                        delay(1000)
+                    }
+                }
+
+                // Periodically save VOD / episode resume progress every 10 seconds
+                LaunchedEffect(isLiveStream, vodId, episodeId) {
+                    if (!isLiveStream && (vodId > 0L || episodeId > 0L)) {
+                        while (true) {
+                            delay(10_000)
+                            persistVodProgress()
+                        }
+                    }
+                }
+
+                PlayerScreenContent(
+                    player = player,
+                    title = currentTitle,
+                    subtitle = currentSubtitle,
+                    isLive = isLiveStream,
+                    isCatchup = isCatchupStream,
+                    isInPip = isInPip,
+                    showControls = showControls && !isInPip,
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                    errorText = errorText,
+                    positionMs = currentPositionMs,
+                    durationMs = durationMs,
+                    resizeModeIndex = resizeModeIndex,
+                    playbackSpeed = playbackSpeed,
+                    hasLiveChannels = liveChannels.size > 1,
+                    showChannelDrawer = showChannelDrawer && !isInPip,
+                    channels = liveChannels,
+                    activeChannelIndex = activeChannelIndex,
+                    onToggleControls = { showControls = !showControls },
+                    onBack = { finish() },
+                    onPlayPause = {
+                        if (player.isPlaying) player.pause() else player.play()
+                        showControls = true
+                    },
+                    onSeekDelta = { deltaMs ->
+                        val target = (player.currentPosition + deltaMs).coerceAtLeast(0L)
+                        player.seekTo(target)
+                        showControls = true
+                    },
+                    onSeekTo = { targetMs ->
+                        player.seekTo(targetMs)
+                        currentPositionMs = targetMs
+                    },
+                    onPrevChannel = { zapChannel(-1) },
+                    onNextChannel = { zapChannel(+1) },
+                    onSelectChannel = { idx ->
+                        switchToChannelIndex(idx)
+                        showChannelDrawer = false
+                    },
+                    onToggleChannelDrawer = { showChannelDrawer = !showChannelDrawer },
+                    onOpenAudioDialog = { showTrackDialog = "AUDIO" },
+                    onOpenSubtitleDialog = { showTrackDialog = "SUBTITLE" },
+                    onCycleResizeMode = { resizeModeIndex = (resizeModeIndex + 1) % 3 },
+                    onCycleSpeed = {
+                        val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f)
+                        val nextIdx = (speeds.indexOf(playbackSpeed) + 1) % speeds.size
+                        playbackSpeed = speeds[nextIdx]
+                        player.setPlaybackSpeed(playbackSpeed)
+                    },
+                    onEnterPip = { enterPipIfSupported() },
+                    onRetry = {
+                        errorText = null
+                        playMedia(currentStreamUrl, startPositionMs = if (!isLiveStream) currentPositionMs else 0L)
+                    }
+                )
+
+                when (showTrackDialog) {
+                    "AUDIO" -> TrackSelectorDialog(
+                        title = "Audio Tracks",
+                        options = audioTracks,
+                        includeDisableOption = false,
+                        isDisabled = false,
+                        onDisable = {},
+                        onSelect = { opt ->
+                            applyTrackSelection(opt)
+                            showTrackDialog = null
+                        },
+                        onDismiss = { showTrackDialog = null }
+                    )
+
+                    "SUBTITLE" -> TrackSelectorDialog(
+                        title = "Subtitles / Closed Captions",
+                        options = subtitleTracks,
+                        includeDisableOption = true,
+                        isDisabled = subtitlesDisabled,
+                        onDisable = {
+                            disableSubtitles()
+                            showTrackDialog = null
+                        },
+                        onSelect = { opt ->
+                            applyTrackSelection(opt)
+                            showTrackDialog = null
+                        },
+                        onDismiss = { showTrackDialog = null }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun playMedia(url: String, startPositionMs: Long = 0L) {
+        val player = exoPlayer ?: return
+        if (url.isBlank()) return
+        isBuffering = true
+        errorText = null
+        val mediaItem = MediaItem.fromUri(url)
+        player.setMediaItem(mediaItem)
+        if (startPositionMs > 0L) {
+            player.seekTo(startPositionMs)
+        }
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun zapChannel(delta: Int) {
+        if (liveChannels.isEmpty()) return
+        val current = if (activeChannelIndex >= 0) activeChannelIndex else 0
+        val next = (current + delta + liveChannels.size) % liveChannels.size
+        switchToChannelIndex(next)
+    }
+
+    private fun switchToChannelIndex(index: Int) {
+        if (index !in liveChannels.indices) return
+        activeChannelIndex = index
+        val ch = liveChannels[index]
+        currentTitle = ch.name
+        currentSubtitle = "${ch.groupTitle} • #${ch.channelNumber}"
+        currentStreamUrl = ch.streamUrl
+        showControls = true
+        playMedia(ch.streamUrl)
+        lifecycleScope.launch {
+            (application as PeachyStreamApp).container.repository.markChannelWatched(ch.id)
+        }
+    }
+
+    private fun refreshAvailableTracks(tracks: Tracks) {
+        val audios = mutableListOf<TrackOption>()
+        val subs = mutableListOf<TrackOption>()
+
+        tracks.groups.forEachIndexed { groupIdx, group ->
+            when (group.type) {
+                C.TRACK_TYPE_AUDIO -> {
+                    for (i in 0 until group.length) {
+                        val fmt = group.getTrackFormat(i)
+                        val lang = fmt.language ?: "Unknown"
+                        val labelParts = listOfNotNull(
+                            fmt.label,
+                            lang.uppercase(),
+                            fmt.channelCount.takeIf { it > 0 }?.let { "${it}ch" }
+                        ).distinct()
+                        audios.add(
+                            TrackOption(
+                                groupIndex = groupIdx,
+                                trackIndex = i,
+                                label = labelParts.joinToString(" • ").ifBlank { "Audio Track ${i + 1}" },
+                                isSelected = group.isTrackSelected(i),
+                                trackGroup = group
+                            )
+                        )
+                    }
+                }
+
+                C.TRACK_TYPE_TEXT -> {
+                    for (i in 0 until group.length) {
+                        val fmt = group.getTrackFormat(i)
+                        val lang = fmt.language ?: "Subtitle"
+                        val labelParts = listOfNotNull(fmt.label, lang.uppercase()).distinct()
+                        subs.add(
+                            TrackOption(
+                                groupIndex = groupIdx,
+                                trackIndex = i,
+                                label = labelParts.joinToString(" • ").ifBlank { "Subtitle ${i + 1}" },
+                                isSelected = group.isTrackSelected(i),
+                                trackGroup = group
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        audioTracks = audios
+        subtitleTracks = subs
+    }
+
+    private fun applyTrackSelection(option: TrackOption) {
+        val player = exoPlayer ?: return
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (option.trackGroup.type == C.TRACK_TYPE_TEXT) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            subtitlesDisabled = false
+        }
+        builder.setOverrideForType(
+            TrackSelectionOverride(option.trackGroup.mediaTrackGroup, listOf(option.trackIndex))
+        )
+        player.trackSelectionParameters = builder.build()
+    }
+
+    private fun disableSubtitles() {
+        val player = exoPlayer ?: return
+        subtitlesDisabled = true
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+    }
+
+    private fun enterPipIfSupported() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (autoPipEnabled && isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            enterPipIfSupported()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPip = isInPictureInPictureMode
+        if (isInPictureInPictureMode) {
+            showControls = false
+            showChannelDrawer = false
+            showTrackDialog = null
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val player = exoPlayer
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (!showControls) {
+                    showControls = true
+                    return true
+                }
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (player != null) {
+                    if (player.isPlaying) player.pause() else player.play()
+                    showControls = true
+                    return true
+                }
+            }
+
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
+                if (isLiveStream && !showChannelDrawer && showTrackDialog == null) {
+                    zapChannel(-1)
+                    return true
+                }
+            }
+
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                if (isLiveStream && !showChannelDrawer && showTrackDialog == null) {
+                    zapChannel(+1)
+                    return true
+                }
+            }
+
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (!isLiveStream && !showControls && player != null) {
+                    player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                    showControls = true
+                    return true
+                }
+            }
+
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (!isLiveStream && !showControls && player != null) {
+                    player.seekTo(player.currentPosition + 10_000L)
+                    showControls = true
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        persistVodProgress()
+        if (!isInPip) {
+            exoPlayer?.pause()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        persistVodProgress()
+        exoPlayer?.pause()
+    }
+
+    override fun onDestroy() {
+        persistVodProgress()
+        exoPlayer?.release()
+        exoPlayer = null
+        super.onDestroy()
+    }
+
+    private fun persistVodProgress() {
+        if (isLiveStream) return
+        val player = exoPlayer ?: return
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        val dur = player.duration.coerceAtLeast(0L)
+        if (pos < 3_000L) return
+        val repo = (application as PeachyStreamApp).container.repository
+        lifecycleScope.launch {
+            if (episodeId > 0L && seriesId > 0L) {
+                repo.saveEpisodeProgress(episodeId, seriesId, pos, dur)
+            } else if (vodId > 0L) {
+                repo.saveVodProgress(vodId, pos, dur)
+            }
+        }
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    companion object {
+        private const val EXTRA_TITLE = "extra_title"
+        private const val EXTRA_SUBTITLE = "extra_subtitle"
+        private const val EXTRA_STREAM_URL = "extra_stream_url"
+        private const val EXTRA_FALLBACK_STREAM_URL = "extra_fallback_stream_url"
+        private const val EXTRA_IS_LIVE = "extra_is_live"
+        private const val EXTRA_IS_CATCHUP = "extra_is_catchup"
+        private const val EXTRA_CHANNEL_ID = "extra_channel_id"
+        private const val EXTRA_VOD_ID = "extra_vod_id"
+        private const val EXTRA_EPISODE_ID = "extra_episode_id"
+        private const val EXTRA_SERIES_ID = "extra_series_id"
+        private const val EXTRA_RESUME_MS = "extra_resume_ms"
+        private const val EXTRA_USER_AGENT = "extra_user_agent"
+        private const val EXTRA_REFERRER = "extra_referrer"
+
+        fun createLiveIntent(context: Context, channel: ChannelEntity): Intent {
+            return Intent(context, PlayerActivity::class.java).apply {
+                putExtra(EXTRA_TITLE, channel.name)
+                putExtra(EXTRA_SUBTITLE, "${channel.groupTitle} • #${channel.channelNumber}")
+                putExtra(EXTRA_STREAM_URL, channel.streamUrl)
+                putExtra(EXTRA_IS_LIVE, true)
+                putExtra(EXTRA_IS_CATCHUP, false)
+                putExtra(EXTRA_CHANNEL_ID, channel.id)
+                putExtra(EXTRA_USER_AGENT, channel.userAgent)
+                putExtra(EXTRA_REFERRER, channel.referrer)
+            }
+        }
+
+        fun createCatchupIntent(
+            context: Context,
+            channel: ChannelEntity,
+            programTitle: String,
+            timeLabel: String,
+            streamUrl: String,
+            fallbackStreamUrl: String? = null
+        ): Intent {
+            return Intent(context, PlayerActivity::class.java).apply {
+                putExtra(EXTRA_TITLE, programTitle)
+                putExtra(EXTRA_SUBTITLE, "${channel.name} • $timeLabel")
+                putExtra(EXTRA_STREAM_URL, streamUrl)
+                putExtra(EXTRA_FALLBACK_STREAM_URL, fallbackStreamUrl)
+                putExtra(EXTRA_IS_LIVE, false)
+                putExtra(EXTRA_IS_CATCHUP, true)
+                putExtra(EXTRA_CHANNEL_ID, channel.id)
+                putExtra(EXTRA_USER_AGENT, channel.userAgent)
+                putExtra(EXTRA_REFERRER, channel.referrer)
+            }
+        }
+
+        fun createVodIntent(
+            context: Context,
+            title: String,
+            subtitle: String,
+            streamUrl: String,
+            vodId: Long,
+            episodeId: Long = -1L,
+            seriesId: Long = -1L,
+            resumeMs: Long = 0L
+        ): Intent {
+            return Intent(context, PlayerActivity::class.java).apply {
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_SUBTITLE, subtitle)
+                putExtra(EXTRA_STREAM_URL, streamUrl)
+                putExtra(EXTRA_IS_LIVE, false)
+                putExtra(EXTRA_IS_CATCHUP, false)
+                putExtra(EXTRA_VOD_ID, vodId)
+                putExtra(EXTRA_EPISODE_ID, episodeId)
+                putExtra(EXTRA_SERIES_ID, seriesId)
+                putExtra(EXTRA_RESUME_MS, resumeMs)
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun PlayerScreenContent(
+    player: ExoPlayer,
+    title: String,
+    subtitle: String,
+    isLive: Boolean,
+    isCatchup: Boolean = false,
+    isInPip: Boolean,
+    showControls: Boolean,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    errorText: String?,
+    positionMs: Long,
+    durationMs: Long,
+    resizeModeIndex: Int,
+    playbackSpeed: Float,
+    hasLiveChannels: Boolean,
+    showChannelDrawer: Boolean,
+    channels: List<ChannelEntity>,
+    activeChannelIndex: Int,
+    onToggleControls: () -> Unit,
+    onBack: () -> Unit,
+    onPlayPause: () -> Unit,
+    onSeekDelta: (Long) -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onPrevChannel: () -> Unit,
+    onNextChannel: () -> Unit,
+    onSelectChannel: (Int) -> Unit,
+    onToggleChannelDrawer: () -> Unit,
+    onOpenAudioDialog: () -> Unit,
+    onOpenSubtitleDialog: () -> Unit,
+    onCycleResizeMode: () -> Unit,
+    onCycleSpeed: () -> Unit,
+    onEnterPip: () -> Unit,
+    onRetry: () -> Unit
+) {
+    val resizeMode = when (resizeModeIndex) {
+        1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+        2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() }
+            ) {
+                if (!isInPip) onToggleControls()
+            }
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    this.player = player
+                    useController = false
+                    this.resizeMode = resizeMode
+                }
+            },
+            update = { view ->
+                view.resizeMode = resizeMode
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (isBuffering && errorText == null) {
+            CircularProgressIndicator(
+                color = PeachyColors.PeachPrimary,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        if (errorText != null && !isInPip) {
+            Surface(
+                color = PeachyColors.SurfaceDark.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(20.dp)
+                ) {
+                    Text(errorText, color = PeachyColors.TextPrimary)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    TextButton(onClick = onRetry) {
+                        Text("Retry Stream", color = PeachyColors.PeachPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showControls,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.78f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.84f)
+                            )
+                        )
+                    )
+            ) {
+                // Top Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isLive) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(PeachyColors.LiveRed)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            } else if (isCatchup) {
+                                Surface(
+                                    color = PeachyColors.PeachPrimary.copy(alpha = 0.28f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "CATCH-UP",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PeachyColors.PeachPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (subtitle.isNotBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PeachyColors.PeachSoft,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (isLive && hasLiveChannels) {
+                        IconButton(onClick = onToggleChannelDrawer) {
+                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Channels", tint = Color.White)
+                        }
+                    }
+                    IconButton(onClick = onOpenAudioDialog) {
+                        Icon(Icons.Filled.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
+                    }
+                    IconButton(onClick = onOpenSubtitleDialog) {
+                        Icon(Icons.Filled.ClosedCaption, contentDescription = "Subtitles", tint = Color.White)
+                    }
+                    IconButton(onClick = onCycleResizeMode) {
+                        Icon(Icons.Filled.AspectRatio, contentDescription = "Aspect Ratio", tint = Color.White)
+                    }
+                    if (!isLive) {
+                        IconButton(onClick = onCycleSpeed) {
+                            Icon(Icons.Filled.Speed, contentDescription = "Playback Speed", tint = Color.White)
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        IconButton(onClick = onEnterPip) {
+                            Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "PiP", tint = PeachyColors.PeachPrimary)
+                        }
+                    }
+                }
+
+                // Center Playback Controls
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isLive && hasLiveChannels) {
+                        IconButton(onClick = onPrevChannel) {
+                            Icon(
+                                Icons.Filled.SkipPrevious,
+                                contentDescription = "Previous Channel",
+                                tint = Color.White,
+                                modifier = Modifier.size(38.dp)
+                            )
+                        }
+                    } else if (!isLive) {
+                        IconButton(onClick = { onSeekDelta(-10_000L) }) {
+                            Icon(
+                                Icons.Filled.Replay10,
+                                contentDescription = "Rewind 10s",
+                                tint = Color.White,
+                                modifier = Modifier.size(38.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = PeachyColors.PeachPrimary,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clickable(onClick = onPlayPause)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = PeachyColors.ObsidianBg,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    }
+
+                    if (isLive && hasLiveChannels) {
+                        IconButton(onClick = onNextChannel) {
+                            Icon(
+                                Icons.Filled.SkipNext,
+                                contentDescription = "Next Channel",
+                                tint = Color.White,
+                                modifier = Modifier.size(38.dp)
+                            )
+                        }
+                    } else if (!isLive) {
+                        IconButton(onClick = { onSeekDelta(10_000L) }) {
+                            Icon(
+                                Icons.Filled.Forward10,
+                                contentDescription = "Forward 10s",
+                                tint = Color.White,
+                                modifier = Modifier.size(38.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Bottom Seekbar / Live Indicator
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    if (!isLive && durationMs > 0L) {
+                        Slider(
+                            value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
+                            onValueChange = { onSeekTo(it.toLong()) },
+                            valueRange = 0f..durationMs.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = PeachyColors.PeachPrimary,
+                                activeTrackColor = PeachyColors.PeachPrimary,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                            )
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(formatMs(positionMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = "${playbackSpeed}x • ${formatMs(durationMs)}",
+                                color = PeachyColors.PeachSoft,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "● LIVE STREAM",
+                                color = PeachyColors.LiveRed,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when (resizeModeIndex) {
+                                    1 -> "Fill Screen"
+                                    2 -> "Zoom"
+                                    else -> "Fit Aspect"
+                                },
+                                color = PeachyColors.TextSecondary,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Quick Live Channel Switcher Drawer
+        AnimatedVisibility(
+            visible = showChannelDrawer,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(280.dp)
+        ) {
+            Surface(
+                color = PeachyColors.SurfaceDark.copy(alpha = 0.95f),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Switch Channel",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = PeachyColors.PeachSoft
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(channels.indices.toList()) { idx ->
+                            val ch = channels[idx]
+                            val selected = idx == activeChannelIndex
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) PeachyColors.PeachPrimary.copy(alpha = 0.24f) else PeachyColors.SurfaceElevated,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectChannel(idx) }
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "#${ch.channelNumber} ${ch.name}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = ch.groupTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = PeachyColors.TextSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackSelectorDialog(
+    title: String,
+    options: List<TrackOption>,
+    includeDisableOption: Boolean,
+    isDisabled: Boolean,
+    onDisable: () -> Unit,
+    onSelect: (TrackOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PeachyColors.SurfaceDark,
+        title = { Text(title, color = PeachyColors.TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (includeDisableOption) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isDisabled) PeachyColors.PeachPrimary.copy(alpha = 0.22f) else PeachyColors.SurfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onDisable)
+                    ) {
+                        Text(
+                            text = "Off / Disabled",
+                            color = if (isDisabled) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+                if (options.isEmpty()) {
+                    Text(
+                        text = "No alternate tracks reported by this stream.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PeachyColors.TextSecondary
+                    )
+                } else {
+                    options.forEach { opt ->
+                        val active = opt.isSelected && !isDisabled
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) PeachyColors.PeachPrimary.copy(alpha = 0.22f) else PeachyColors.SurfaceElevated,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(opt) }
+                        ) {
+                            Text(
+                                text = opt.label,
+                                color = if (active) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = PeachyColors.PeachPrimary)
+            }
+        }
+    )
+}
+
+private fun formatMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600
+    val mins = (totalSec % 3600) / 60
+    val secs = totalSec % 60
+    return if (hrs > 0) "%d:%02d:%02d".format(hrs, mins, secs) else "%02d:%02d".format(mins, secs)
+}

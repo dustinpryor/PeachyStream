@@ -1,0 +1,1389 @@
+package com.peachystream.iptv.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.peachystream.iptv.data.local.SeriesEpisodeEntity
+import com.peachystream.iptv.data.local.VodItemEntity
+import com.peachystream.iptv.data.local.VodType
+import com.peachystream.iptv.data.remote.VodCastMember
+import com.peachystream.iptv.data.remote.VodRichMetadata
+import com.peachystream.iptv.ui.ListFilterState
+import com.peachystream.iptv.ui.theme.PeachyColors
+import com.peachystream.iptv.ui.theme.tvFocusHighlight
+
+@Composable
+fun VodScreen(
+    fixedVodType: VodType,
+    vodItems: List<VodItemEntity>,
+    totalCount: Int,
+    categories: List<String>,
+    hiddenCategoryCount: Int,
+    filterState: ListFilterState,
+    recentlyWatched: List<VodItemEntity>,
+    recentFavorites: List<VodItemEntity>,
+    selectedSeriesEpisodes: List<SeriesEpisodeEntity>,
+    isLoadingEpisodes: Boolean,
+    selectedVodMetadata: VodRichMetadata? = null,
+    isLoadingVodMetadata: Boolean = false,
+    vodMetadataError: String? = null,
+    hasTmdbApiKey: Boolean = false,
+    isRefreshing: Boolean = false,
+    syncProgressText: String? = null,
+    onRefresh: (force: Boolean) -> Unit = {},
+    onLoadVodMetadata: (VodItemEntity) -> Unit = {},
+    onClearVodMetadata: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onSearchChange: (String) -> Unit,
+    onCategorySelect: (String) -> Unit,
+    onToggleFavoritesOnly: (Boolean) -> Unit,
+    onManageCategories: () -> Unit,
+    onLoadMore: () -> Unit,
+    onLoadEpisodes: (VodItemEntity) -> Unit,
+    onPlayMovie: (VodItemEntity, startFromBeginning: Boolean) -> Unit,
+    onPlayEpisode: (VodItemEntity, SeriesEpisodeEntity, startFromBeginning: Boolean) -> Unit,
+    onToggleFavorite: (VodItemEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var selectedVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
+
+    val searchQuery = filterState.query
+    val selectedCategory = filterState.category
+    val favoritesOnly = filterState.favoritesOnly
+
+    val screenTitle = if (fixedVodType == VodType.MOVIE) "Movies" else "Shows"
+    val itemNoun = if (fixedVodType == VodType.MOVIE) "movies" else "shows"
+
+    // Only ask ViewModel to check if Shows need initial sync when viewing the unfiltered All Shows list
+    LaunchedEffect(fixedVodType) {
+        if (fixedVodType == VodType.SERIES &&
+            selectedCategory == "All" &&
+            searchQuery.isBlank() &&
+            !favoritesOnly &&
+            vodItems.isEmpty() &&
+            !isRefreshing
+        ) {
+            onRefresh(false)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(PeachyColors.ObsidianBg)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = screenTitle,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PeachyColors.TextPrimary
+                )
+                Text(
+                    text = if (isRefreshing) {
+                        syncProgressText ?: "Syncing $itemNoun..."
+                    } else if (hiddenCategoryCount > 0) {
+                        "$totalCount $itemNoun • $hiddenCategoryCount cats hidden"
+                    } else {
+                        "$totalCount $itemNoun available"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PeachyColors.TextSecondary
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                IconButton(
+                    onClick = onManageCategories,
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VisibilityOff,
+                        contentDescription = "Hide categories",
+                        tint = if (hiddenCategoryCount > 0) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                    )
+                }
+                FilterChip(
+                    selected = favoritesOnly,
+                    onClick = { onToggleFavoritesOnly(!favoritesOnly) },
+                    label = { Text("Favorites") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (favoritesOnly) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = "Favorites",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = PeachyColors.PeachPrimary.copy(alpha = 0.22f),
+                        selectedLabelColor = PeachyColors.PeachSoft,
+                        selectedLeadingIconColor = PeachyColors.AmberStar
+                    ),
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                )
+            }
+        }
+
+        if (isRefreshing && vodItems.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            LinearProgressIndicator(
+                color = PeachyColors.PeachPrimary,
+                trackColor = PeachyColors.SurfaceHighlight,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(3.dp))
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            placeholder = { Text("Search $itemNoun or genres...", color = PeachyColors.TextSecondary) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = PeachyColors.PeachPrimary) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchChange("") }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear", tint = PeachyColors.TextSecondary)
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = PeachyColors.PeachPrimary,
+                unfocusedBorderColor = PeachyColors.BorderSubtle,
+                focusedContainerColor = PeachyColors.SurfaceDark,
+                unfocusedContainerColor = PeachyColors.SurfaceDark
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(categories) { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = { onCategorySelect(cat) },
+                    label = { Text(cat) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = PeachyColors.SurfaceDark,
+                        labelColor = PeachyColors.TextSecondary,
+                        selectedContainerColor = PeachyColors.PeachPrimary,
+                        selectedLabelColor = PeachyColors.OnPrimary
+                    ),
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val showTopShelves = searchQuery.isBlank() && !favoritesOnly && selectedCategory == "All"
+
+        if (vodItems.isEmpty() && (!showTopShelves || (recentlyWatched.isEmpty() && recentFavorites.isEmpty()))) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(color = PeachyColors.PeachPrimary)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = syncProgressText ?: "Syncing $itemNoun...",
+                            color = PeachyColors.TextPrimary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Movie,
+                            contentDescription = null,
+                            tint = PeachyColors.PeachPrimary.copy(alpha = 0.5f),
+                            modifier = Modifier.size(52.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("No $itemNoun found", color = PeachyColors.TextPrimary)
+                        if (fixedVodType == VodType.SERIES && searchQuery.isBlank() && !favoritesOnly && selectedCategory == "All") {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                onClick = { onRefresh(true) },
+                                colors = ButtonDefaults.buttonColors(containerColor = PeachyColors.PeachPrimary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
+                            ) {
+                                Text(
+                                    text = "Sync Shows",
+                                    color = PeachyColors.OnPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 152.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                // 1. Recently Watched row (above Favorites)
+                if (showTopShelves && recentlyWatched.isNotEmpty()) {
+                    item(key = "shelf_recently_watched", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.History,
+                                    contentDescription = null,
+                                    tint = PeachyColors.PeachPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Recently Watched",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PeachyColors.TextPrimary
+                                )
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(recentlyWatched, key = { "rw_${it.id}" }) { item ->
+                                    VodShelfCard(
+                                        item = item,
+                                        showProgress = true,
+                                        showFavoriteBadge = false,
+                                        onClick = { selectedVod = item }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Last 10 added Favorites row (below Recently Watched, above full list)
+                if (showTopShelves && recentFavorites.isNotEmpty()) {
+                    item(key = "shelf_favorites", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Star,
+                                    contentDescription = null,
+                                    tint = PeachyColors.AmberStar,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Favorites",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PeachyColors.TextPrimary
+                                )
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(recentFavorites, key = { "fav_${it.id}" }) { item ->
+                                    VodShelfCard(
+                                        item = item,
+                                        showProgress = false,
+                                        showFavoriteBadge = true,
+                                        onClick = { selectedVod = item }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Section label above main grid whenever top shelves are displayed
+                if (showTopShelves && (recentlyWatched.isNotEmpty() || recentFavorites.isNotEmpty()) && vodItems.isNotEmpty()) {
+                    item(key = "header_all_vod", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            text = "All $screenTitle",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = PeachyColors.PeachSoft,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+
+                items(vodItems, key = { it.id }) { item ->
+                    VodPosterCard(
+                        item = item,
+                        onClick = { selectedVod = item }
+                    )
+                }
+                if (vodItems.size < totalCount) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            OutlinedButton(
+                                onClick = onLoadMore,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
+                            ) {
+                                Text("Load More (${vodItems.size} of $totalCount)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    selectedVod?.let { item ->
+        VodDetailDialog(
+            item = item,
+            episodes = selectedSeriesEpisodes,
+            isLoadingEpisodes = isLoadingEpisodes,
+            richMetadata = selectedVodMetadata,
+            isLoadingMetadata = isLoadingVodMetadata,
+            metadataError = vodMetadataError,
+            hasTmdbApiKey = hasTmdbApiKey,
+            onLoadEpisodes = { onLoadEpisodes(item) },
+            onLoadMetadata = { onLoadVodMetadata(item) },
+            onOpenSettings = {
+                selectedVod = null
+                onClearVodMetadata()
+                onOpenSettings()
+            },
+            onDismiss = {
+                selectedVod = null
+                onClearVodMetadata()
+            },
+            onPlayMovie = { fromStart ->
+                selectedVod = null
+                onClearVodMetadata()
+                onPlayMovie(item, fromStart)
+            },
+            onPlayEpisode = { ep, fromStart ->
+                selectedVod = null
+                onClearVodMetadata()
+                onPlayEpisode(item, ep, fromStart)
+            },
+            onToggleFavorite = {
+                onToggleFavorite(item)
+                selectedVod = item.copy(isFavorite = !item.isFavorite)
+            }
+        )
+    }
+}
+
+@Composable
+private fun VodShelfCard(
+    item: VodItemEntity,
+    showProgress: Boolean,
+    showFavoriteBadge: Boolean,
+    onClick: () -> Unit
+) {
+    val progress = if (item.durationMs > 0L && item.resumePositionMs > 0L) {
+        (item.resumePositionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark),
+        modifier = Modifier
+            .width(126.dp)
+            .tvFocusHighlight(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.70f)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(PeachyColors.SurfaceHighlight, PeachyColors.SurfaceDark)
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!item.posterUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = item.posterUrl,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Movie,
+                        contentDescription = null,
+                        tint = PeachyColors.PeachPrimary.copy(alpha = 0.7f),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                if (showFavoriteBadge) {
+                    Surface(
+                        color = PeachyColors.ObsidianBg.copy(alpha = 0.8f),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = "Favorite",
+                            tint = PeachyColors.AmberStar,
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(13.dp)
+                        )
+                    }
+                }
+
+                if (showProgress && progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        color = PeachyColors.PeachPrimary,
+                        trackColor = Color.Black.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(4.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.padding(8.dp)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = PeachyColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val subtitle = when {
+                    showProgress && item.resumePositionMs > 5_000L -> "Resume ${formatDurationMs(item.resumePositionMs)}"
+                    item.releaseYear.isNotBlank() -> item.releaseYear
+                    else -> item.categoryName
+                }
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (showProgress && item.resumePositionMs > 5_000L) PeachyColors.PeachPrimary else PeachyColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VodPosterCard(
+    item: VodItemEntity,
+    onClick: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusHighlight(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.68f)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(PeachyColors.SurfaceHighlight, PeachyColors.SurfaceDark)
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!item.posterUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = item.posterUrl,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Filled.Movie,
+                            contentDescription = null,
+                            tint = PeachyColors.PeachPrimary.copy(alpha = 0.7f),
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = item.name.take(18),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = PeachyColors.PeachSoft,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                    }
+                }
+
+                if (item.rating.isNotBlank()) {
+                    Surface(
+                        color = PeachyColors.ObsidianBg.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = "★ ${item.rating}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PeachyColors.AmberStar,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.padding(10.dp)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = PeachyColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOf(item.releaseYear, item.categoryName)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PeachyColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VodDetailDialog(
+    item: VodItemEntity,
+    episodes: List<SeriesEpisodeEntity>,
+    isLoadingEpisodes: Boolean,
+    richMetadata: VodRichMetadata?,
+    isLoadingMetadata: Boolean,
+    metadataError: String?,
+    hasTmdbApiKey: Boolean,
+    onLoadEpisodes: () -> Unit,
+    onLoadMetadata: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+    onPlayMovie: (startFromBeginning: Boolean) -> Unit,
+    onPlayEpisode: (SeriesEpisodeEntity, startFromBeginning: Boolean) -> Unit,
+    onToggleFavorite: () -> Unit
+) {
+    val isSeries = item.vodType == VodType.SERIES.name
+    LaunchedEffect(item.id) {
+        onLoadMetadata()
+        if (isSeries) onLoadEpisodes()
+    }
+
+    val episodesBySeason = remember(episodes) {
+        VodSeasonOrganizer.groupBySeason(episodes)
+    }
+    val seasons = remember(episodesBySeason) {
+        episodesBySeason.keys.toList()
+    }
+    var selectedSeason by remember(item.id, seasons) {
+        mutableStateOf(VodSeasonOrganizer.resolveDefaultSeason(episodes))
+    }
+    val seasonEpisodes = episodesBySeason[selectedSeason].orEmpty()
+
+    val heroImage = richMetadata?.backdropUrl ?: richMetadata?.posterUrl ?: item.backdropUrl ?: item.posterUrl
+    val displayTitle = richMetadata?.title?.ifBlank { item.name } ?: item.name
+    val displayYear = richMetadata?.releaseYear?.ifBlank { item.releaseYear } ?: item.releaseYear
+    val displayRating = richMetadata?.rating?.ifBlank { item.rating } ?: item.rating
+    val displayDescription = richMetadata?.overview?.ifBlank { item.plot } ?: item.plot
+    val displayGenres = remember(richMetadata, item.genre) {
+        richMetadata?.genres?.takeIf { it.isNotEmpty() }
+            ?: item.genre.split(",", "/", "|").map { it.trim() }.filter { it.isNotBlank() }
+    }
+    val runtimeText = remember(richMetadata, isSeries, seasons) {
+        val mins = richMetadata?.runtimeMinutes ?: 0
+        when {
+            !isSeries && mins >= 60 -> "${mins / 60}h ${mins % 60}m"
+            !isSeries && mins > 0 -> "${mins}m"
+            isSeries && (richMetadata?.numberOfSeasons ?: 0) > 0 -> {
+                val s = richMetadata!!.numberOfSeasons
+                "$s ${if (s == 1) "Season" else "Seasons"}"
+            }
+            isSeries && seasons.isNotEmpty() -> {
+                "${seasons.size} ${if (seasons.size == 1) "Season" else "Seasons"}"
+            }
+            isSeries && mins > 0 -> "${mins}m/ep"
+            else -> ""
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = PeachyColors.ObsidianBg,
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.90f)
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Hero Banner with Backdrop / Poster + Title + Favorite & Close buttons
+                item(key = "hero_banner") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .background(PeachyColors.SurfaceDark)
+                    ) {
+                        if (!heroImage.isNullOrBlank()) {
+                            AsyncImage(
+                                model = heroImage,
+                                contentDescription = displayTitle,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.35f),
+                                            PeachyColors.ObsidianBg.copy(alpha = 0.55f),
+                                            PeachyColors.ObsidianBg
+                                        )
+                                    )
+                                )
+                        )
+
+                        // Top-right favorite & close controls
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = PeachyColors.ObsidianBg.copy(alpha = 0.72f)
+                            ) {
+                                IconButton(
+                                    onClick = onToggleFavorite,
+                                    modifier = Modifier.tvFocusHighlight(CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = if (item.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                        contentDescription = "Favorite",
+                                        tint = if (item.isFavorite) PeachyColors.AmberStar else PeachyColors.TextPrimary
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = PeachyColors.ObsidianBg.copy(alpha = 0.72f)
+                            ) {
+                                IconButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier.tvFocusHighlight(CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Close",
+                                        tint = PeachyColors.TextPrimary
+                                    )
+                                }
+                            }
+                        }
+
+                        // Bottom title + quick metadata pills
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = displayTitle,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = PeachyColors.TextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val tagline = richMetadata?.tagline.orEmpty()
+                            if (tagline.isNotBlank()) {
+                                Text(
+                                    text = "\"$tagline\"",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontStyle = FontStyle.Italic,
+                                    color = PeachyColors.PeachSoft,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Meta badges + Genres + Play CTA
+                item(key = "meta_and_actions") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (displayRating.isNotBlank()) {
+                                Surface(
+                                    color = PeachyColors.AmberStar.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    val ratingLabel = if (richMetadata?.sourceLabel == "TMDB" && richMetadata.voteCount > 0) {
+                                        "★ $displayRating (${richMetadata.voteCount} votes)"
+                                    } else {
+                                        "★ $displayRating"
+                                    }
+                                    Text(
+                                        text = ratingLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = PeachyColors.AmberStar,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (displayYear.isNotBlank()) {
+                                MetaPill(displayYear)
+                            }
+                            if (runtimeText.isNotBlank()) {
+                                MetaPill(runtimeText)
+                            }
+                            if (!richMetadata?.status.isNullOrBlank()) {
+                                MetaPill(richMetadata!!.status)
+                            }
+                            if (item.categoryName.isNotBlank()) {
+                                MetaPill(item.categoryName)
+                            }
+                        }
+
+                        if (displayGenres.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                displayGenres.forEach { genre ->
+                                    Surface(
+                                        color = PeachyColors.PeachPrimary.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(20.dp)
+                                    ) {
+                                        Text(
+                                            text = genre,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = PeachyColors.PeachSoft,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Primary Play Controls for Movies
+                        if (!isSeries) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onPlayMovie(false) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = PeachyColors.PeachPrimary),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = PeachyColors.OnPrimary)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (item.resumePositionMs > 10_000L) {
+                                            "Resume (${formatDurationMs(item.resumePositionMs)})"
+                                        } else {
+                                            "Play Movie"
+                                        },
+                                        color = PeachyColors.OnPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (item.resumePositionMs > 10_000L) {
+                                    OutlinedButton(
+                                        onClick = { onPlayMovie(true) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
+                                    ) {
+                                        Text("Start Over")
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isLoadingMetadata) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = PeachyColors.PeachPrimary
+                                )
+                                Text(
+                                    text = if (hasTmdbApiKey) "Loading TMDB details..." else "Loading details...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PeachyColors.TextSecondary
+                                )
+                            }
+                        }
+
+                        if (!metadataError.isNullOrBlank()) {
+                            Surface(
+                                color = PeachyColors.LiveRed.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = metadataError,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PeachyColors.LiveRed,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Description / Overview Section
+                if (displayDescription.isNotBlank()) {
+                    item(key = "overview_section") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Description",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = PeachyColors.TextPrimary
+                            )
+                            Text(
+                                text = displayDescription,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PeachyColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                // Directors / Creators / Writers / Studios Section
+                val directors = richMetadata?.directors.orEmpty()
+                val creators = richMetadata?.creators.orEmpty()
+                val writers = richMetadata?.writers.orEmpty()
+                val networksOrStudios = richMetadata?.networksOrStudios.orEmpty()
+                if (directors.isNotEmpty() || creators.isNotEmpty() || writers.isNotEmpty() || networksOrStudios.isNotEmpty()) {
+                    item(key = "credits_section") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = PeachyColors.SurfaceDark,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (directors.isNotEmpty()) {
+                                    CreditLine(
+                                        label = if (directors.size == 1) "Director" else "Directors",
+                                        value = directors.joinToString(", ")
+                                    )
+                                }
+                                if (creators.isNotEmpty()) {
+                                    CreditLine(
+                                        label = if (creators.size == 1) "Creator" else "Creators",
+                                        value = creators.joinToString(", ")
+                                    )
+                                }
+                                if (writers.isNotEmpty()) {
+                                    CreditLine(
+                                        label = if (writers.size == 1) "Writer" else "Writers",
+                                        value = writers.joinToString(", ")
+                                    )
+                                }
+                                if (networksOrStudios.isNotEmpty()) {
+                                    CreditLine(
+                                        label = if (isSeries) "Network" else "Studio",
+                                        value = networksOrStudios.joinToString(", ")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Cast / Actors Section
+                val cast = richMetadata?.cast.orEmpty()
+                if (cast.isNotEmpty()) {
+                    item(key = "cast_section") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Cast & Actors",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = PeachyColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(cast, key = { "${it.name}_${it.character}" }) { member ->
+                                    CastMemberCard(member = member)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Tip to add TMDB API key when not configured yet
+                if (!hasTmdbApiKey) {
+                    item(key = "tmdb_tip_banner") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = PeachyColors.SurfaceDark,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Key,
+                                    contentDescription = null,
+                                    tint = PeachyColors.PeachPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Add a free TMDB API key in Settings for full descriptions, cast, directors, ratings & artwork.",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PeachyColors.TextSecondary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onOpenSettings) {
+                                    Text("Settings", color = PeachyColors.PeachPrimary, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Seasons & Episodes Section (for Shows)
+                if (isSeries) {
+                    item(key = "seasons_header") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isLoadingEpisodes) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(90.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(color = PeachyColors.PeachPrimary)
+                                }
+                            } else if (episodes.isEmpty()) {
+                                Text(
+                                    text = "No episodes loaded for this series.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = PeachyColors.TextSecondary
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = if (seasons.size > 1) {
+                                            "Seasons (${seasons.size})"
+                                        } else {
+                                            VodSeasonOrganizer.seasonLabel(selectedSeason)
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PeachyColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = "${seasonEpisodes.size} ${if (seasonEpisodes.size == 1) "episode" else "episodes"}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = PeachyColors.PeachSoft
+                                    )
+                                }
+
+                                if (seasons.size > 1) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(seasons, key = { it }) { seasonNum ->
+                                            val count = episodesBySeason[seasonNum]?.size ?: 0
+                                            FilterChip(
+                                                selected = selectedSeason == seasonNum,
+                                                onClick = { selectedSeason = seasonNum },
+                                                label = {
+                                                    Text("${VodSeasonOrganizer.seasonLabel(seasonNum)} ($count)")
+                                                },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    containerColor = PeachyColors.SurfaceDark,
+                                                    labelColor = PeachyColors.TextSecondary,
+                                                    selectedContainerColor = PeachyColors.PeachPrimary,
+                                                    selectedLabelColor = PeachyColors.OnPrimary
+                                                ),
+                                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isLoadingEpisodes && seasonEpisodes.isNotEmpty()) {
+                        items(seasonEpisodes, key = { "ep_${it.id}" }) { ep ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = PeachyColors.SurfaceDark,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                    .clickable { onPlayEpisode(ep, false) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = PeachyColors.PeachPrimary.copy(alpha = 0.18f)
+                                    ) {
+                                        Text(
+                                            text = "E%02d".format(ep.episodeNumber),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = PeachyColors.PeachPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = VodSeasonOrganizer.cleanEpisodeTitle(ep),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = PeachyColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (ep.plot.isNotBlank()) {
+                                            Text(
+                                                text = ep.plot,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = PeachyColors.TextSecondary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        val subParts = buildList {
+                                            if (ep.resumePositionMs > 5_000L) {
+                                                add("Resume at ${formatDurationMs(ep.resumePositionMs)}")
+                                            }
+                                            if (ep.durationMs >= 60_000L) {
+                                                add("${ep.durationMs / 60_000L}m")
+                                            }
+                                        }
+                                        if (subParts.isNotEmpty()) {
+                                            Text(
+                                                text = subParts.joinToString(" • "),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (ep.resumePositionMs > 5_000L) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = "Play episode",
+                                        tint = PeachyColors.PeachPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetaPill(text: String) {
+    Surface(
+        color = PeachyColors.SurfaceElevated,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = PeachyColors.TextSecondary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun CreditLine(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "$label:",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = PeachyColors.PeachSoft
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = PeachyColors.TextPrimary,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun CastMemberCard(member: VodCastMember) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = PeachyColors.SurfaceDark,
+        modifier = Modifier.width(120.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(PeachyColors.SurfaceElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!member.profileUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = member.profileUrl,
+                        contentDescription = member.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Person,
+                        contentDescription = null,
+                        tint = PeachyColors.PeachPrimary.copy(alpha = 0.8f),
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+            Text(
+                text = member.name,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = PeachyColors.TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (member.character.isNotBlank()) {
+                Text(
+                    text = member.character,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PeachyColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+object VodSeasonOrganizer {
+
+    private val redundantSeasonEpPrefix = Regex(
+        """^S\d{1,2}\s*E\d{1,3}\s*(?:[-•:|]\s*)?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun groupBySeason(episodes: List<SeriesEpisodeEntity>): Map<Int, List<SeriesEpisodeEntity>> {
+        if (episodes.isEmpty()) return emptyMap()
+        return episodes
+            .groupBy { it.seasonNumber }
+            .entries
+            .sortedBy { (season, _) -> if (season == 0) Int.MAX_VALUE else season }
+            .associate { (season, eps) ->
+                season to eps.sortedBy { it.episodeNumber }
+            }
+    }
+
+    fun resolveDefaultSeason(episodes: List<SeriesEpisodeEntity>): Int {
+        if (episodes.isEmpty()) return 1
+        val recentlyWatched = episodes
+            .filter { it.lastWatchedAt > 0L || it.resumePositionMs > 5_000L }
+            .maxByOrNull { it.lastWatchedAt }
+        if (recentlyWatched != null) return recentlyWatched.seasonNumber
+        return groupBySeason(episodes).keys.firstOrNull() ?: 1
+    }
+
+    fun seasonLabel(seasonNumber: Int): String {
+        return if (seasonNumber <= 0) "Specials" else "Season $seasonNumber"
+    }
+
+    fun cleanEpisodeTitle(episode: SeriesEpisodeEntity): String {
+        val stripped = episode.title.trim().replace(redundantSeasonEpPrefix, "").trim()
+        return stripped.ifBlank { "Episode ${episode.episodeNumber}" }
+    }
+}
+
+private fun formatDurationMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600
+    val mins = (totalSec % 3600) / 60
+    val secs = totalSec % 60
+    return if (hrs > 0) "%d:%02d:%02d".format(hrs, mins, secs) else "%02d:%02d".format(mins, secs)
+}
