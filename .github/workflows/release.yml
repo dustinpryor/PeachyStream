@@ -63,6 +63,12 @@ jobs:
           APK_NAME="PeachyStream-v${VER}.apk"
           cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
           ls -lh "${APK_NAME}"
+          CERT_INFO=$(keytool -printcert -jarfile "${APK_NAME}")
+          echo "${CERT_INFO}"
+          if [[ -n "${PEACHY_KEYSTORE_PATH:-}" ]] && echo "${CERT_INFO}" | grep -q "CN=Android Debug"; then
+            echo "ERROR: APK fell back to debug keystore despite PEACHY_KEYSTORE_PATH being set!"
+            exit 1
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "code=${CODE}" >> "$GITHUB_OUTPUT"
