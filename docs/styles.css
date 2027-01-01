@@ -192,6 +192,7 @@
 html {
   scroll-behavior: smooth;
   background-color: var(--bg);
+  max-width: 100%;
   overflow-x: clip;
 }
 
@@ -206,6 +207,7 @@ body {
     radial-gradient(ellipse 60% 34% at 85% 68%, rgba(255, 162, 115, 0.05), transparent 65%);
   line-height: 1.62;
   -webkit-font-smoothing: antialiased;
+  max-width: 100%;
   overflow-x: hidden;
   overflow-x: clip;
 }
@@ -232,6 +234,7 @@ img {
 
 .container {
   width: min(1180px, 100% - 40px);
+  max-width: 100%;
   margin-inline: auto;
 }
 
@@ -244,6 +247,8 @@ img {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--line);
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .nav-bar {
@@ -2098,6 +2103,11 @@ img {
   .install-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .preview-stage {
+    max-width: 600px;
+    margin-inline: auto;
+  }
 }
 
 @media (max-width: 640px) {
@@ -2166,52 +2176,92 @@ img {
 
   /* Compact interactive preview shell for phones */
   .preview-stage {
-    gap: 10px;
+    max-width: 420px;
+    margin-inline: auto;
+    gap: 8px;
   }
 
   .preview-shell {
-    border-radius: 16px;
+    border-radius: 14px;
   }
 
   .preview-topbar {
-    padding: 8px 9px;
+    padding: 6px 8px;
   }
 
   .preview-tabs {
-    flex-wrap: wrap;
-    overflow-x: visible;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
     width: 100%;
+    overflow-x: visible;
   }
 
   .preview-tab {
-    flex: 0 0 auto;
-    font-size: 0.7rem;
-    padding: 5px 8px;
+    font-size: 0.67rem;
+    padding: 5px 4px;
     border-radius: 7px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .preview-body {
-    padding: 10px;
+    padding: 8px 9px;
     min-height: 0;
   }
 
   /* Compact Home Hub preview on phones */
   .home-preview-stack {
-    gap: 8px;
+    gap: 5px;
   }
 
   .home-shelf-head {
-    margin-bottom: 4px;
+    margin-bottom: 3px;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .home-shelf-title {
+    font-size: 0.62rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .home-shelf-meta {
+    font-size: 0.58rem;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .home-sports-strip {
     grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
+    gap: 5px;
+  }
+
+  .home-sports-strip > :nth-child(n+2) {
+    display: none;
   }
 
   .home-sport-mini {
-    padding: 7px 9px;
+    padding: 5px 8px;
+    gap: 2px;
+    border-radius: 9px;
+  }
+
+  .home-sport-top {
+    font-size: 0.59rem;
+  }
+
+  .home-sport-mini strong {
+    font-size: 0.74rem;
+  }
+
+  .home-sport-mini small {
+    font-size: 0.62rem;
   }
 
   .home-poster-row {
@@ -2223,13 +2273,51 @@ img {
     display: none;
   }
 
+  .home-poster-thumb {
+    aspect-ratio: 16 / 9;
+    max-height: 64px;
+  }
+
   .home-poster-meta {
-    padding: 5px 7px 6px;
+    padding: 4px 6px 5px;
+    gap: 1px;
+  }
+
+  .home-poster-meta strong {
+    font-size: 0.69rem;
+  }
+
+  .home-poster-meta small {
+    font-size: 0.59rem;
+  }
+
+  .home-channel-chips {
+    gap: 4px;
+  }
+
+  .home-channel-chips > :nth-child(n+4) {
+    display: none;
+  }
+
+  .home-ch-chip {
+    padding: 3px 7px;
+    font-size: 0.63rem;
   }
 
   .home-startup-note {
-    font-size: 0.67rem;
-    margin-top: 8px;
+    display: block;
+    font-size: 0.61rem;
+    margin-top: 4px;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .home-startup-note > span:first-child {
+    display: block;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .home-startup-note > span:last-child {
@@ -2238,8 +2326,8 @@ img {
 
   /* Compact Cinema Player demo on phones */
   .player-demo-wrap {
-    aspect-ratio: 16 / 10.5;
-    border-radius: 11px;
+    aspect-ratio: 16 / 9.5;
+    border-radius: 10px;
   }
 
   .player-hud-top {
@@ -2340,8 +2428,8 @@ img {
   }
 
   .player-demo-caption {
-    margin-top: 8px;
-    font-size: 0.69rem;
+    margin-top: 6px;
+    font-size: 0.64rem;
     gap: 4px;
   }
 
@@ -2351,14 +2439,14 @@ img {
 
   /* Compact EPG Grid on phones */
   .epg-toolbar {
-    margin-bottom: 8px;
-    font-size: 0.7rem;
-    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 0.68rem;
+    gap: 5px;
   }
 
   .mini-sort-btn {
-    font-size: 0.66rem;
-    padding: 4px 8px;
+    font-size: 0.64rem;
+    padding: 3px 7px;
   }
 
   .epg-ruler,
@@ -2374,18 +2462,18 @@ img {
 
   .epg-ch,
   .epg-cell {
-    padding: 6px 7px;
+    padding: 5px 6px;
     border-radius: 8px;
   }
 
   .epg-ch strong,
   .epg-cell strong {
-    font-size: 0.71rem;
+    font-size: 0.7rem;
   }
 
   .epg-ch span,
   .epg-cell small {
-    font-size: 0.62rem;
+    font-size: 0.61rem;
   }
 
   /* Compact Sports Hub on phones */
@@ -2393,46 +2481,56 @@ img {
     flex-wrap: wrap;
     overflow-x: visible;
     gap: 4px;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
 
   .day-pill {
     flex: 0 0 auto;
-    font-size: 0.65rem;
-    padding: 4px 7px;
+    font-size: 0.6rem;
+    padding: 3px 6px;
+  }
+
+  .sports-list {
+    gap: 7px;
   }
 
   .sport-card {
-    padding: 10px 11px;
+    padding: 8px 9px;
+    border-radius: 10px;
   }
 
   .sport-head {
-    font-size: 0.68rem;
+    font-size: 0.64rem;
+    margin-bottom: 4px;
   }
 
   .sport-match {
-    font-size: 0.85rem;
-    margin-bottom: 6px;
+    font-size: 0.8rem;
+    margin-bottom: 5px;
+  }
+
+  .sport-channels {
+    gap: 4px;
   }
 
   .channel-chip {
-    font-size: 0.67rem;
-    padding: 4px 8px;
+    font-size: 0.63rem;
+    padding: 3px 7px;
   }
 
   /* Compact Movies & Shows on phones */
   .vod-header-row {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
 
   .vod-shelf-label {
-    font-size: 0.66rem;
+    font-size: 0.62rem;
   }
 
   .vod-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    margin-bottom: 8px;
+    gap: 7px;
+    margin-bottom: 6px;
   }
 
   .vod-grid > :last-child {
@@ -2440,81 +2538,98 @@ img {
   }
 
   .vod-poster-box {
-    aspect-ratio: 16 / 10;
+    aspect-ratio: 16 / 9;
+    max-height: 86px;
   }
 
   .vod-tile-meta {
-    padding: 7px 8px 8px;
+    padding: 5px 7px 6px;
+    gap: 3px;
   }
 
   .vod-tile-meta strong {
-    font-size: 0.75rem;
+    font-size: 0.72rem;
   }
 
   .vod-tile-meta small {
-    font-size: 0.65rem;
+    font-size: 0.63rem;
   }
 
   .vod-mini-btn {
-    font-size: 0.62rem;
-    padding: 3px 5px;
+    font-size: 0.6rem;
+    padding: 3px 4px;
   }
 
   .vod-footnote {
-    font-size: 0.68rem;
+    font-size: 0.63rem;
+  }
+
+  .vod-footnote > span:last-child {
+    display: none;
   }
 
   /* Compact Search panel on phones */
   .search-input-wrap {
-    padding: 7px 10px;
-    margin-bottom: 8px;
+    padding: 6px 9px;
+    margin-bottom: 6px;
   }
 
   .search-input {
-    font-size: 0.8rem;
+    font-size: 0.78rem;
   }
 
   .search-suggestions {
     flex-wrap: wrap;
     overflow-x: visible;
-    gap: 5px;
-    margin-bottom: 8px;
+    gap: 4px;
+    margin-bottom: 6px;
   }
 
   .search-chip {
     flex: 0 0 auto;
-    font-size: 0.68rem;
-    padding: 3px 9px;
+    font-size: 0.65rem;
+    padding: 3px 8px;
+  }
+
+  .search-results {
+    gap: 5px;
+  }
+
+  .search-results > :nth-child(n+4) {
+    display: none;
   }
 
   .search-result-row {
-    padding: 7px 10px;
+    padding: 6px 8px;
   }
 
   .search-result-row strong {
-    font-size: 0.76rem;
+    font-size: 0.74rem;
   }
 
   .search-result-row small {
-    font-size: 0.66rem;
+    font-size: 0.64rem;
   }
 
   /* Single-row scrollable theme swatches on phones (strictly contained) */
   .theme-bar {
     flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
+    align-items: stretch;
+    overflow: hidden;
+    gap: 5px;
   }
 
   .theme-bar-label {
-    font-size: 0.73rem;
+    font-size: 0.7rem;
   }
 
   .theme-swatches {
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
     scrollbar-width: none;
+    gap: 5px;
     min-width: 0;
     max-width: 100%;
     width: 100%;
@@ -2527,8 +2642,8 @@ img {
 
   .swatch-btn {
     flex: 0 0 auto;
-    font-size: 0.71rem;
-    padding: 5px 9px;
+    font-size: 0.68rem;
+    padding: 4px 8px;
   }
 
   .section {
@@ -2570,10 +2685,5 @@ img {
   .nav-actions .btn-sm {
     padding: 7px 11px;
     font-size: 0.78rem;
-  }
-
-  .home-shelf-head {
-    flex-wrap: wrap;
-    row-gap: 2px;
   }
 }
