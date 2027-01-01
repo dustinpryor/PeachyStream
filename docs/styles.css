@@ -192,6 +192,7 @@
 html {
   scroll-behavior: smooth;
   background-color: var(--bg);
+  overflow-x: clip;
 }
 
 body {
@@ -206,6 +207,12 @@ body {
   line-height: 1.62;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overflow-x: clip;
+}
+
+main {
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 a {
@@ -382,6 +389,15 @@ img {
   align-items: center;
 }
 
+.hero-grid > *,
+.release-box > *,
+.spotlight-grid > *,
+.feature-grid > *,
+.install-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .hero-brand-row {
   display: flex;
   align-items: center;
@@ -448,6 +464,9 @@ img {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .preview-shell {
@@ -457,6 +476,9 @@ img {
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-xl);
   overflow: hidden;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
   transition: background-color 0.24s ease, color 0.24s ease;
 }
 
@@ -468,12 +490,17 @@ img {
   padding: 12px 16px;
   background-color: var(--p-surface);
   border-bottom: 1px solid var(--p-line);
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .preview-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .preview-tab {
@@ -507,10 +534,16 @@ img {
 .preview-body {
   padding: 16px;
   min-height: 300px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .preview-panel {
   display: none;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .preview-panel.is-active {
@@ -534,6 +567,13 @@ img {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.home-preview-stack > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .home-shelf-head {
@@ -574,6 +614,8 @@ img {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .home-sport-mini.is-fav {
@@ -629,6 +671,8 @@ img {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .home-poster-thumb {
@@ -664,6 +708,8 @@ img {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .home-poster-meta strong {
@@ -723,6 +769,7 @@ img {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--p-accent);
+  overflow-wrap: anywhere;
 }
 
 /* Interactive Cinema Player Demo Panel */
@@ -821,11 +868,19 @@ img {
   display: none;
 }
 
+.player-title-col {
+  min-width: 0;
+  overflow: hidden;
+}
+
 .player-title-col strong {
   display: block;
   font-family: var(--font-display);
   font-size: 0.9rem;
   line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .player-title-col small {
@@ -838,6 +893,7 @@ img {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
 }
 
 .player-ctrl-btn {
@@ -1105,7 +1161,7 @@ img {
 
 .epg-ruler {
   display: grid;
-  grid-template-columns: 96px 1fr 1fr 1fr;
+  grid-template-columns: 96px repeat(3, minmax(0, 1fr));
   gap: 6px;
   font-family: var(--font-mono);
   font-size: 0.7rem;
@@ -1115,7 +1171,7 @@ img {
 
 .epg-row {
   display: grid;
-  grid-template-columns: 96px 1fr 1fr 1fr;
+  grid-template-columns: 96px repeat(3, minmax(0, 1fr));
   gap: 6px;
   align-items: stretch;
 }
@@ -1128,17 +1184,25 @@ img {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .epg-ch strong {
   font-size: 0.78rem;
   line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .epg-ch span {
   font-size: 0.67rem;
   color: var(--p-accent);
   font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .epg-cell {
@@ -1219,15 +1283,20 @@ img {
   border: 1px solid var(--p-line);
   border-radius: 12px;
   padding: 12px 14px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sport-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   font-size: 0.74rem;
   color: var(--p-muted);
   margin-bottom: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sport-live {
@@ -1240,10 +1309,13 @@ img {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  gap: 8px;
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 0.94rem;
   margin-bottom: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sport-channels {
@@ -1298,6 +1370,8 @@ img {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .vod-poster-box {
@@ -1346,6 +1420,8 @@ img {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .vod-tile-meta strong {
@@ -1464,6 +1540,11 @@ img {
   padding: 9px 12px;
 }
 
+.search-result-row > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .search-result-row strong {
   display: block;
   font-size: 0.82rem;
@@ -1493,6 +1574,9 @@ img {
   justify-content: space-between;
   gap: 10px;
   padding: 0 2px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .theme-bar-label {
@@ -1504,6 +1588,8 @@ img {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .swatch-btn {
@@ -1758,6 +1844,8 @@ img {
   gap: 18px;
   font-size: 0.93rem;
   color: var(--ink-secondary);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .tv-note strong {
@@ -1770,10 +1858,13 @@ img {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .tv-downloader-text {
   max-width: 620px;
+  min-width: 0;
 }
 
 .tv-downloader-text p {
@@ -1790,6 +1881,7 @@ img {
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   padding: 8px 10px 8px 16px;
+  max-width: 100%;
 }
 
 .downloader-code-value {
@@ -1830,6 +1922,8 @@ img {
   gap: 12px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .permanent-link-meta {
@@ -1837,6 +1931,7 @@ img {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .permanent-link-meta span {
@@ -1865,6 +1960,8 @@ img {
   border-top: 1px solid var(--line);
   font-size: 0.85rem;
   color: var(--ink-muted);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .tv-note code {
@@ -1875,6 +1972,8 @@ img {
   padding: 4px 9px;
   border-radius: 7px;
   border: 1px solid var(--line);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* Latest Release Panel */
@@ -1991,13 +2090,13 @@ img {
   .hero-grid,
   .release-box,
   .spotlight-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 28px;
   }
 
   .feature-grid,
   .install-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2017,7 +2116,7 @@ img {
   }
 
   .hero {
-    padding: 26px 0 44px;
+    padding: 24px 0 42px;
   }
 
   .hero-brand-row {
@@ -2050,10 +2149,14 @@ img {
     margin-bottom: 16px;
   }
 
-  .hero-cta-row .btn {
+  .hero-cta-row .btn,
+  .release-actions .btn {
     flex: 1 1 auto;
     padding: 10px 14px;
     font-size: 0.86rem;
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
   }
 
   .hero-meta {
@@ -2071,42 +2174,44 @@ img {
   }
 
   .preview-topbar {
-    padding: 9px 10px;
+    padding: 8px 9px;
   }
 
   .preview-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
     gap: 4px;
     width: 100%;
   }
 
-  .preview-tabs::-webkit-scrollbar {
-    display: none;
-  }
-
   .preview-tab {
     flex: 0 0 auto;
-    font-size: 0.73rem;
-    padding: 6px 9px;
-    border-radius: 8px;
+    font-size: 0.7rem;
+    padding: 5px 8px;
+    border-radius: 7px;
   }
 
   .preview-body {
-    padding: 11px;
+    padding: 10px;
     min-height: 0;
   }
 
   /* Compact Home Hub preview on phones */
   .home-preview-stack {
-    gap: 9px;
+    gap: 8px;
+  }
+
+  .home-shelf-head {
+    margin-bottom: 4px;
   }
 
   .home-sports-strip {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
+  }
+
+  .home-sport-mini {
+    padding: 7px 9px;
   }
 
   .home-poster-row {
@@ -2118,8 +2223,17 @@ img {
     display: none;
   }
 
+  .home-poster-meta {
+    padding: 5px 7px 6px;
+  }
+
   .home-startup-note {
     font-size: 0.67rem;
+    margin-top: 8px;
+  }
+
+  .home-startup-note > span:last-child {
+    display: none;
   }
 
   /* Compact Cinema Player demo on phones */
@@ -2177,15 +2291,15 @@ img {
   .player-pills-row {
     left: 8px;
     right: 8px;
-    bottom: 32px;
-    gap: 5px;
-    flex-wrap: nowrap;
+    bottom: 30px;
+    gap: 4px;
+    flex-wrap: wrap;
   }
 
   .player-pill {
-    font-size: 0.63rem;
-    padding: 4px 8px;
-    border-radius: 8px;
+    font-size: 0.61rem;
+    padding: 3px 7px;
+    border-radius: 7px;
     gap: 4px;
     white-space: nowrap;
   }
@@ -2276,21 +2390,16 @@ img {
 
   /* Compact Sports Hub on phones */
   .sports-days {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 5px;
-    margin-bottom: 9px;
-  }
-
-  .sports-days::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 4px;
+    margin-bottom: 8px;
   }
 
   .day-pill {
     flex: 0 0 auto;
-    font-size: 0.66rem;
-    padding: 4px 8px;
+    font-size: 0.65rem;
+    padding: 4px 7px;
   }
 
   .sport-card {
@@ -2366,14 +2475,10 @@ img {
   }
 
   .search-suggestions {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 5px;
     margin-bottom: 8px;
-  }
-
-  .search-suggestions::-webkit-scrollbar {
-    display: none;
   }
 
   .search-chip {
@@ -2394,7 +2499,7 @@ img {
     font-size: 0.66rem;
   }
 
-  /* Single-row scrollable theme swatches on phones */
+  /* Single-row scrollable theme swatches on phones (strictly contained) */
   .theme-bar {
     flex-direction: column;
     align-items: flex-start;
@@ -2410,6 +2515,7 @@ img {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
+    min-width: 0;
     max-width: 100%;
     width: 100%;
     padding-bottom: 2px;
@@ -2443,5 +2549,31 @@ img {
 
   .downloader-code-value {
     font-size: 1.15rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .nav-bar {
+    gap: 8px;
+  }
+
+  .brand {
+    gap: 7px;
+    font-size: 0.98rem;
+  }
+
+  .peach-logo {
+    width: 32px;
+    height: 32px;
+  }
+
+  .nav-actions .btn-sm {
+    padding: 7px 11px;
+    font-size: 0.78rem;
+  }
+
+  .home-shelf-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
   }
 }
