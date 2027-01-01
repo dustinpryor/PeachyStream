@@ -21,6 +21,7 @@ import com.peachystream.iptv.data.local.PlaylistProfileEntity
 import com.peachystream.iptv.data.local.SeriesEpisodeEntity
 import com.peachystream.iptv.data.local.SportsChannelPinEntity
 import com.peachystream.iptv.data.local.SportsHubPreferences
+import com.peachystream.iptv.data.local.StartupDestinationKeys
 import com.peachystream.iptv.data.local.VodItemEntity
 import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
@@ -69,12 +70,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class MainDestination(val label: String) {
+    HOME("Home"),
     LIVE_TV("Live TV"),
     SPORTS("Sports"),
     MOVIES("Movies"),
     SHOWS("Shows"),
     SEARCH("Search"),
-    SETTINGS("Profiles")
+    SETTINGS("Profiles");
+
+    companion object {
+        val startupChoices: List<MainDestination> = listOf(HOME, LIVE_TV, SPORTS, MOVIES, SHOWS, SETTINGS)
+
+        fun fromStartupKey(key: String?): MainDestination {
+            val normalized = StartupDestinationKeys.normalize(key)
+            return startupChoices.firstOrNull { it.name == normalized } ?: HOME
+        }
+    }
 }
 
 data class ChannelNowNext(
@@ -431,6 +442,67 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    // --- HOME SCREEN SHELVES (reactive & capped so startup stays instant) ---
+    val recentlyWatchedChannels: StateFlow<List<ChannelEntity>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeRecentlyWatchedChannels(p.id, access.hideAdult, limit = HomeFeedOrganizer.MAX_RECENT_CHANNELS)
+                .map { list ->
+                    if (access.blockedCategories.isEmpty()) list
+                    else list.filter { it.groupTitle.lowercase() !in access.blockedCategories }
+                }
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentlyWatchedChannelNowNextMap: StateFlow<Map<Long, ChannelNowNext>> = combine(
+        activeProfile,
+        recentlyWatchedChannels
+    ) { profile, recent ->
+        profile to recent
+    }.map { (profile, recent) ->
+        if (profile == null || recent.isEmpty()) return@map emptyMap()
+        val tvgIds = recent.mapNotNull { it.tvgId.takeIf { id -> id.isNotBlank() } }.distinct()
+        if (tvgIds.isEmpty()) return@map emptyMap()
+
+        val now = System.currentTimeMillis()
+        val progs = repo.getProgramsForTvgIds(
+            profileId = profile.id,
+            tvgIds = tvgIds,
+            windowStartMs = now - 3600_000L,
+            windowEndMs = now + 8L * 3600_000L
+        )
+        val byTvg = progs.groupBy { it.channelTvgId.lowercase() }
+        buildMap(recent.size) {
+            for (ch in recent) {
+                val list = byTvg[ch.tvgId.lowercase()] ?: continue
+                val current = list.firstOrNull { now in it.startTimeMs..it.endTimeMs }
+                val next = list.firstOrNull { it.startTimeMs > now }
+                if (current != null || next != null) {
+                    put(ch.id, ChannelNowNext(current, next))
+                }
+            }
+        }
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val homeFavoriteMovies: StateFlow<List<VodItemEntity>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeRecentFavorites(p.id, VodType.MOVIE, access.hideAdult, limit = 40)
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val homeFavoriteShows: StateFlow<List<VodItemEntity>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeRecentFavorites(p.id, VodType.SERIES, access.hideAdult, limit = 40)
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     // --- TARGETED NOW & NEXT EPG FOR VISIBLE CHANNELS ONLY (O(visible) on Dispatchers.IO) ---
     val channelNowNextMap: StateFlow<Map<Long, ChannelNowNext>> = combine(activeProfile, channels) { profile, visible ->
         profile to visible
@@ -756,11 +828,16 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _isSessionLoaded = MutableStateFlow(false)
     val isSessionLoaded: StateFlow<Boolean> = _isSessionLoaded.asStateFlow()
 
+    private val _initialStartupDestination = MutableStateFlow(MainDestination.HOME)
+    val initialStartupDestination: StateFlow<MainDestination> = _initialStartupDestination.asStateFlow()
+
     private val _authError = MutableStateFlow<String?>(null)
     val authError: StateFlow<String?> = _authError.asStateFlow()
 
     init {
         viewModelScope.launch {
+            val savedSettings = runCatching { prefs.playerSettings.first() }.getOrNull()
+            _initialStartupDestination.value = MainDestination.fromStartupKey(savedSettings?.startupDestination)
             repo.getActiveProfile()
             _isSessionLoaded.value = true
         }
@@ -1739,6 +1816,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun setShowsSortOrder(order: VodSortOrder) {
         viewModelScope.launch {
             prefs.setShowsSortOrder(order)
+        }
+    }
+
+    fun setStartupDestination(destination: MainDestination) {
+        viewModelScope.launch {
+            prefs.setStartupDestination(destination.name)
         }
     }
 

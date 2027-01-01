@@ -23,10 +23,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
@@ -59,6 +62,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -66,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -83,6 +90,7 @@ import com.peachystream.iptv.data.update.AppUpdateState
 import com.peachystream.iptv.ui.components.AppUpdateDialog
 import com.peachystream.iptv.ui.components.ManageCategoriesDialog
 import com.peachystream.iptv.ui.components.PeachyLogo
+import com.peachystream.iptv.ui.screens.HomeScreen
 import com.peachystream.iptv.ui.screens.LiveTvScreen
 import com.peachystream.iptv.ui.screens.LoginScreen
 import com.peachystream.iptv.ui.screens.ProfilesSettingsScreen
@@ -137,10 +145,22 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
         )
     }
 
-    var currentDestination by rememberSaveable { mutableStateOf(MainDestination.LIVE_TV) }
-    var previousNonSearchDestination by rememberSaveable { mutableStateOf(MainDestination.LIVE_TV) }
+    var currentDestination by rememberSaveable { mutableStateOf(MainDestination.HOME) }
+    var previousNonSearchDestination by rememberSaveable { mutableStateOf(MainDestination.HOME) }
+    var hasAppliedStartupDestination by rememberSaveable { mutableStateOf(false) }
     var manageCategoriesScope by remember { mutableStateOf<CategoryScope?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val isSessionLoaded by viewModel.isSessionLoaded.collectAsState()
+    val initialStartupDestination by viewModel.initialStartupDestination.collectAsState()
+
+    LaunchedEffect(isSessionLoaded, initialStartupDestination) {
+        if (isSessionLoaded && !hasAppliedStartupDestination) {
+            currentDestination = initialStartupDestination
+            previousNonSearchDestination = initialStartupDestination
+            hasAppliedStartupDestination = true
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -169,11 +189,19 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
         currentDestination = target
     }
 
+    val mainMenuFocusRequester = remember { FocusRequester() }
+    var isRailFocused by remember { mutableStateOf(false) }
+
     BackHandler(enabled = currentDestination == MainDestination.SEARCH) {
         currentDestination = previousNonSearchDestination
     }
 
-    val isSessionLoaded by viewModel.isSessionLoaded.collectAsState()
+    BackHandler(
+        enabled = useRail && isTv && !isRailFocused && currentDestination != MainDestination.SEARCH
+    ) {
+        runCatching { mainMenuFocusRequester.requestFocus() }
+    }
+
     val profiles by viewModel.profiles.collectAsState()
     val activeProfile by viewModel.activeProfile.collectAsState()
     val authError by viewModel.authError.collectAsState()
@@ -222,6 +250,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val recentFavoriteMovies by viewModel.recentFavoriteMovies.collectAsState()
     val recentlyWatchedShows by viewModel.recentlyWatchedShows.collectAsState()
     val recentFavoriteShows by viewModel.recentFavoriteShows.collectAsState()
+    val recentlyWatchedChannels by viewModel.recentlyWatchedChannels.collectAsState()
+    val recentlyWatchedChannelNowNextMap by viewModel.recentlyWatchedChannelNowNextMap.collectAsState()
+    val homeFavoriteMovies by viewModel.homeFavoriteMovies.collectAsState()
+    val homeFavoriteShows by viewModel.homeFavoriteShows.collectAsState()
     val episodes by viewModel.selectedSeriesEpisodes.collectAsState()
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
     val selectedVodMetadata by viewModel.selectedVodMetadata.collectAsState()
@@ -315,6 +347,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
 
     val bottomDestinations = remember {
         listOf(
+            MainDestination.HOME to Icons.Filled.Home,
             MainDestination.LIVE_TV to Icons.Filled.LiveTv,
             MainDestination.SPORTS to Icons.Filled.EmojiEvents,
             MainDestination.MOVIES to Icons.Filled.Movie,
@@ -325,6 +358,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
 
     val railDestinations = remember {
         listOf(
+            MainDestination.HOME to Icons.Filled.Home,
             MainDestination.LIVE_TV to Icons.Filled.LiveTv,
             MainDestination.SPORTS to Icons.Filled.EmojiEvents,
             MainDestination.MOVIES to Icons.Filled.Movie,
@@ -390,6 +424,58 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
 
     val contentBody: @Composable (Modifier) -> Unit = { mod ->
         when (currentDestination) {
+            MainDestination.HOME -> HomeScreen(
+                activeProfileName = activeProfile?.name.orEmpty(),
+                isTv = isTv,
+                sportsGames = sportsGames,
+                sportsPreferences = sportsPreferences,
+                sportsChannelSearchResults = sportsSearchResults,
+                recentlyWatchedMovies = recentlyWatchedMovies,
+                recentlyWatchedShows = recentlyWatchedShows,
+                recentlyWatchedChannels = recentlyWatchedChannels,
+                recentChannelNowNextMap = recentlyWatchedChannelNowNextMap,
+                favoriteMovies = homeFavoriteMovies,
+                favoriteShows = homeFavoriteShows,
+                selectedSeriesEpisodes = episodes,
+                isLoadingEpisodes = isLoadingEpisodes,
+                selectedVodMetadata = selectedVodMetadata,
+                isLoadingVodMetadata = isLoadingVodMetadata,
+                vodMetadataError = vodMetadataError,
+                relatedVodItems = relatedVodItems,
+                selectedActorFilmography = selectedActorFilmography,
+                isLoadingActorFilmography = isLoadingActorFilmography,
+                actorFilmographyError = actorFilmographyError,
+                hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
+                onLoadEpisodes = { viewModel.loadEpisodesForSeries(it) },
+                onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
+                onClearVodMetadata = { viewModel.clearVodMetadata() },
+                onLoadActorFilmography = { viewModel.loadActorFilmography(it) },
+                onClearActorFilmography = { viewModel.clearActorFilmography() },
+                onWatchChannel = { ch ->
+                    context.startActivity(PlayerActivity.createLiveIntent(context, ch))
+                },
+                onOpenCatchup = { ch ->
+                    navigateTo(MainDestination.LIVE_TV)
+                    viewModel.openCatchupForChannel(ch)
+                },
+                onToggleChannelFavorite = { viewModel.toggleChannelFavorite(it, showFeedback = true) },
+                onPlayMovie = playMovie,
+                onPlayEpisode = playEpisode,
+                onToggleVodFavorite = { viewModel.toggleVodFavorite(it, showFeedback = true) },
+                onSearchSportsChannels = { viewModel.searchSportsPickerChannels(it) },
+                onPinSportsChannel = { key, chId -> viewModel.pinSportsChannel(key, chId) },
+                onToggleFavoriteSportsTeam = { team -> viewModel.toggleFavoriteSportsTeam(team) },
+                onSetSportsLeagueFavorite = { league, fav -> viewModel.setSportsLeagueFavorite(league, fav) },
+                onSetSportsLeagueHidden = { league, hidden -> viewModel.setSportsLeagueHidden(league, hidden) },
+                onNavigateTo = navigateTo,
+                onSearchInApp = { actorName ->
+                    viewModel.updateUniversalSearchQuery(actorName)
+                    navigateTo(MainDestination.SEARCH)
+                },
+                onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
+                modifier = mod
+            )
+
             MainDestination.LIVE_TV -> LiveTvScreen(
                 channels = channels,
                 totalCount = totalChannels,
@@ -444,6 +530,11 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onToggleFavoritesOnly = { viewModel.updateLiveFilter(favoritesOnly = it) },
                 onManageCategories = { manageCategoriesScope = CategoryScope.LIVE },
                 onHideCategory = { cat -> viewModel.setCategoryHidden(CategoryScope.LIVE, cat, true) },
+                onFocusMainMenu = if (useRail) {
+                    { runCatching { mainMenuFocusRequester.requestFocus() } }
+                } else {
+                    null
+                },
                 onLoadMore = { viewModel.loadMoreLiveChannels() },
                 onChannelClick = { ch ->
                     context.startActivity(
@@ -484,6 +575,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 sportsPreferences = sportsPreferences,
                 selectedLeague = selectedLeague,
                 isRefreshing = isRefreshingSports,
+                isTv = isTv,
                 onSearchChannels = { viewModel.searchSportsPickerChannels(it) },
                 onSelectLeague = { viewModel.selectLeagueFilter(it) },
                 onSetLeagueHidden = { league, hidden -> viewModel.setSportsLeagueHidden(league, hidden) },
@@ -675,6 +767,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onSetResizeMode = { viewModel.setResizeMode(it) },
                 onSetHardwareDecoder = { viewModel.setHardwareDecoder(it) },
                 onSetLiveViewMode = { viewModel.setLiveViewMode(it) },
+                onSetStartupDestination = { viewModel.setStartupDestination(it) },
                 onSetSkipDbEnabled = { viewModel.setSkipDbEnabled(it) },
                 onSetAutoSkipSegments = { viewModel.setAutoSkipSegments(it) },
                 onSetAutoPlayNextEpisode = { viewModel.setAutoPlayNextEpisode(it) },
@@ -713,7 +806,15 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                             selected = currentDestination == dest,
                             onClick = { navigateTo(dest) },
                             icon = { Icon(icon, contentDescription = dest.label) },
-                            label = { Text(dest.label, maxLines = 1) },
+                            label = {
+                                Text(
+                                    text = dest.label,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = PeachyColors.OnPrimary,
                                 selectedTextColor = PeachyColors.PeachPrimary,
@@ -775,6 +876,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 AdaptiveRail(
                     destinations = railDestinations,
                     currentDestination = currentDestination,
+                    selectedItemFocusRequester = mainMenuFocusRequester,
+                    onRailFocusChanged = { isRailFocused = it },
                     onSelect = { navigateTo(it) }
                 )
                 mainContentWithSyncBar(Modifier.weight(1f))
@@ -821,35 +924,49 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
 private fun AdaptiveRail(
     destinations: List<Pair<MainDestination, ImageVector>>,
     currentDestination: MainDestination,
+    selectedItemFocusRequester: FocusRequester,
+    onRailFocusChanged: (Boolean) -> Unit,
     onSelect: (MainDestination) -> Unit
 ) {
     NavigationRail(
         containerColor = PeachyColors.SurfaceDark,
+        modifier = Modifier.onFocusChanged { onRailFocusChanged(it.hasFocus) },
         header = {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             PeachyLogo(
-                size = 46.dp,
+                size = 36.dp,
                 animated = true,
                 showBadgeBackground = true
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
     ) {
-        destinations.forEach { (dest, icon) ->
-            NavigationRailItem(
-                selected = currentDestination == dest,
-                onClick = { onSelect(dest) },
-                icon = { Icon(icon, contentDescription = dest.label) },
-                label = { Text(dest.label, maxLines = 1) },
-                colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = PeachyColors.OnPrimary,
-                    selectedTextColor = PeachyColors.PeachPrimary,
-                    indicatorColor = PeachyColors.PeachPrimary,
-                    unselectedIconColor = PeachyColors.TextSecondary,
-                    unselectedTextColor = PeachyColors.TextSecondary
-                ),
-                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
-            )
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            destinations.forEach { (dest, icon) ->
+                val isSelected = currentDestination == dest
+                NavigationRailItem(
+                    selected = isSelected,
+                    onClick = { onSelect(dest) },
+                    icon = { Icon(icon, contentDescription = dest.label) },
+                    label = { Text(dest.label, maxLines = 1) },
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = PeachyColors.OnPrimary,
+                        selectedTextColor = PeachyColors.PeachPrimary,
+                        indicatorColor = PeachyColors.PeachPrimary,
+                        unselectedIconColor = PeachyColors.TextSecondary,
+                        unselectedTextColor = PeachyColors.TextSecondary
+                    ),
+                    modifier = Modifier
+                        .then(
+                            if (isSelected) Modifier.focusRequester(selectedItemFocusRequester) else Modifier
+                        )
+                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                )
+            }
         }
     }
 }

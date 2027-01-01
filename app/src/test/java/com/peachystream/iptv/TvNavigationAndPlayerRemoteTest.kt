@@ -3,6 +3,9 @@ package com.peachystream.iptv
 import com.peachystream.iptv.player.LivePreviewPolicy
 import com.peachystream.iptv.player.PlayerRemoteAction
 import com.peachystream.iptv.player.PlayerRemoteControl
+import com.peachystream.iptv.ui.components.DialogSelectKeyDecision
+import com.peachystream.iptv.ui.components.DialogSelectKeyGuard
+import com.peachystream.iptv.ui.components.LiveTvBackAction
 import com.peachystream.iptv.ui.components.TvRemoteKeyPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +30,90 @@ class TvNavigationAndPlayerRemoteTest {
 
         assertTrue(TvRemoteKeyPolicy.isContextMenuKeyCode(TvRemoteKeyPolicy.KEYCODE_MENU))
         assertFalse(TvRemoteKeyPolicy.isContextMenuKeyCode(TvRemoteKeyPolicy.KEYCODE_DPAD_CENTER))
+        assertTrue(TvRemoteKeyPolicy.TV_LONG_PRESS_TIMEOUT_MS >= 800L)
+    }
+
+    @Test
+    fun liveTvBackAction_stepsFromGuideToCategoriesToMainMenu() {
+        // Scrolling channels in EPG grid -> Back focuses Categories sidebar
+        assertEquals(
+            LiveTvBackAction.FOCUS_CATEGORIES,
+            TvRemoteKeyPolicy.resolveLiveTvBackAction(
+                isTv = true,
+                isGuideFocused = true,
+                isCategoriesFocused = false,
+                hasMainMenuRail = true
+            )
+        )
+        // Focused on Categories sidebar -> Back focuses Main Menu rail
+        assertEquals(
+            LiveTvBackAction.FOCUS_MAIN_MENU,
+            TvRemoteKeyPolicy.resolveLiveTvBackAction(
+                isTv = true,
+                isGuideFocused = false,
+                isCategoriesFocused = true,
+                hasMainMenuRail = true
+            )
+        )
+        // Already on Main Menu rail -> default system Back
+        assertEquals(
+            LiveTvBackAction.PASS_THROUGH,
+            TvRemoteKeyPolicy.resolveLiveTvBackAction(
+                isTv = true,
+                isGuideFocused = false,
+                isCategoriesFocused = false,
+                hasMainMenuRail = true
+            )
+        )
+        // Phone / tablet -> default system Back
+        assertEquals(
+            LiveTvBackAction.PASS_THROUGH,
+            TvRemoteKeyPolicy.resolveLiveTvBackAction(
+                isTv = false,
+                isGuideFocused = true,
+                isCategoriesFocused = false,
+                hasMainMenuRail = false
+            )
+        )
+    }
+
+    @Test
+    fun dialogSelectKeyGuard_swallowsHeldRepeatsAndReleaseThenAllowsFreshSelect() {
+        val guard = DialogSelectKeyGuard(openedAtMs = 1_000L, guardWindowMs = 350L)
+
+        // Held repeat KeyDown events from opening the popup must be ignored
+        assertEquals(
+            DialogSelectKeyDecision.CONSUME_IGNORE,
+            guard.onKeyEvent(TvRemoteKeyPolicy.KEYCODE_DPAD_CENTER, isKeyDown = true, isKeyUp = false, repeatCount = 4, nowMs = 1_060L)
+        )
+        assertEquals(
+            DialogSelectKeyDecision.CONSUME_IGNORE,
+            guard.onKeyEvent(TvRemoteKeyPolicy.KEYCODE_DPAD_CENTER, isKeyDown = true, isKeyUp = false, repeatCount = 5, nowMs = 1_120L)
+        )
+        // Releasing the long-press Select/OK button must NOT click the first option
+        assertEquals(
+            DialogSelectKeyDecision.CONSUME_IGNORE,
+            guard.onKeyEvent(TvRemoteKeyPolicy.KEYCODE_DPAD_CENTER, isKeyDown = false, isKeyUp = true, repeatCount = 0, nowMs = 1_450L)
+        )
+        // Bounced fresh KeyDown within the opening grace window must also be ignored
+        assertEquals(
+            DialogSelectKeyDecision.CONSUME_IGNORE,
+            guard.onKeyEvent(TvRemoteKeyPolicy.KEYCODE_DPAD_CENTER, isKeyDown = true, isKeyUp = false, repeatCount = 0, nowMs = 1_200L)
+        )
+        // D-pad Down passes through immediately so the user can browse options
+        assertEquals(
+            DialogSelectKeyDecision.PASS_THROUGH,
+            guard.onKeyEvent(PlayerRemoteControl.KEYCODE_DPAD_DOWN, isKeyDown = true, isKeyUp = false, repeatCount = 0, nowMs = 1_500L)
+        )
+        // Deliberate fresh Select/OK press + release after grace window passes through cleanly
+        assertEquals(
+            DialogSelectKeyDecision.PASS_THROUGH,
+            guard.onKeyEvent(TvRemoteKeyPolicy.KEYCODE_DPAD_CENTER, isKeyDown = true, isKeyUp = false, repeatCount = 0, nowMs = 1_800L)
+        )
+        assertEquals(
+            DialogSelectKeyDecision.PASS_THROUGH,
+            guard.onKeyEvent(TvRemoteKeyPolicy.KEYCODE_DPAD_CENTER, isKeyDown = false, isKeyUp = true, repeatCount = 0, nowMs = 1_880L)
+        )
     }
 
     @Test

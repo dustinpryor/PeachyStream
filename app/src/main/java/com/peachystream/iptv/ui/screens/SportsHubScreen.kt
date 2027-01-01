@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -100,6 +103,7 @@ fun SportsHubScreen(
     sportsPreferences: SportsHubPreferences,
     selectedLeague: SportsLeague?,
     isRefreshing: Boolean,
+    isTv: Boolean = false,
     onSearchChannels: (String) -> Unit,
     onSelectLeague: (SportsLeague?) -> Unit,
     onSetLeagueHidden: (SportsLeague, Boolean) -> Unit,
@@ -448,6 +452,30 @@ fun SportsHubScreen(
                     }
                 }
             }
+        } else if (isTv) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                gridItems(filteredGames, key = { it.game.id }) { item ->
+                    val isFavTeamGame = SportsHubOrganizer.matchesFavoriteTeam(
+                        item.game,
+                        sportsPreferences.favoriteTeams
+                    )
+                    val isFavLeagueGame = item.game.league.name in sportsPreferences.favoriteLeagues
+                    SportGameCard(
+                        item = item,
+                        isFavoriteTeamGame = isFavTeamGame,
+                        isFavoriteLeagueGame = isFavLeagueGame,
+                        onWatchPrimary = { ch -> onWatchChannel(ch) },
+                        onOpenChannelPicker = { pickingForGame = item },
+                        onLongClick = { longPressedGame = item }
+                    )
+                }
+            }
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -718,7 +746,9 @@ private fun SportGameCard(
                     Text(
                         text = "Matched: ${primary.matchReason}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (primary.isPinned) PeachyColors.LiveEmerald else PeachyColors.TextSecondary
+                        color = if (primary.isPinned) PeachyColors.LiveEmerald else PeachyColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             } else {

@@ -1,5 +1,6 @@
 package com.peachystream.iptv.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -29,6 +30,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,10 +62,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -86,10 +94,13 @@ import com.peachystream.iptv.ui.components.ChannelQuickActionsDialog
 import com.peachystream.iptv.ui.components.LiveCategoryQuickActionsDialog
 import com.peachystream.iptv.ui.components.LiveChannelPreviewPanel
 import com.peachystream.iptv.ui.components.LiveEpgGridView
+import com.peachystream.iptv.ui.components.LiveTvBackAction
 import com.peachystream.iptv.ui.components.SortOrderDialog
+import com.peachystream.iptv.ui.components.TvRemoteKeyPolicy
 import com.peachystream.iptv.ui.components.peachyClickable
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -136,6 +147,7 @@ fun LiveTvScreen(
     onToggleFavoritesOnly: (Boolean) -> Unit,
     onManageCategories: () -> Unit,
     onHideCategory: ((String) -> Unit)? = null,
+    onFocusMainMenu: (() -> Unit)? = null,
     onLoadMore: () -> Unit,
     onChannelClick: (ChannelEntity) -> Unit,
     onOpenCatchup: (ChannelEntity) -> Unit = {},
@@ -149,6 +161,43 @@ fun LiveTvScreen(
     var longPressedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
     var longPressedCategory by remember { mutableStateOf<String?>(null) }
     var showSortDialog by remember { mutableStateOf(false) }
+
+    var isCategoriesFocused by remember { mutableStateOf(false) }
+    var isGuideFocused by remember { mutableStateOf(false) }
+    val categoriesListState = rememberLazyListState()
+    val selectedCategoryFocusRequester = remember { FocusRequester() }
+    val categoriesFallbackFocusRequester = remember { FocusRequester() }
+    val tvFocusScope = rememberCoroutineScope()
+
+    val tvBackAction = TvRemoteKeyPolicy.resolveLiveTvBackAction(
+        isTv = isTv,
+        isGuideFocused = isGuideFocused,
+        isCategoriesFocused = isCategoriesFocused,
+        hasMainMenuRail = onFocusMainMenu != null
+    )
+    BackHandler(enabled = tvBackAction != LiveTvBackAction.PASS_THROUGH) {
+        when (tvBackAction) {
+            LiveTvBackAction.FOCUS_CATEGORIES -> {
+                tvFocusScope.launch {
+                    val targetIndex = categories.indexOf(selectedCategory).takeIf { it >= 0 } ?: 0
+                    if (categories.isNotEmpty()) {
+                        categoriesListState.scrollToItem(targetIndex)
+                        withFrameNanos { }
+                    }
+                    val focused = runCatching { selectedCategoryFocusRequester.requestFocus() }.isSuccess
+                    if (!focused) {
+                        runCatching { categoriesFallbackFocusRequester.requestFocus() }
+                    }
+                }
+            }
+
+            LiveTvBackAction.FOCUS_MAIN_MENU -> {
+                onFocusMainMenu?.invoke()
+            }
+
+            LiveTvBackAction.PASS_THROUGH -> Unit
+        }
+    }
 
     val previewActive = supportsLivePreview && previewChannel != null
     val previewHeight = LivePreviewPolicy.computePreviewHeightDp(
@@ -299,17 +348,21 @@ fun LiveTvScreen(
                 modifier = Modifier
                     .width(192.dp)
                     .fillMaxHeight()
+                    .onFocusChanged { isCategoriesFocused = it.hasFocus }
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
+                    val hasSelectedInList = selectedCategory in categories
                     LazyColumn(
+                        state = categoriesListState,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(categories, key = { it }) { category ->
+                        itemsIndexed(categories, key = { _, cat -> cat }) { index, category ->
                             val isSelected = selectedCategory == category
+                            val attachFocusTarget = isSelected || (!hasSelectedInList && index == 0)
                             val isFavoritesCat = category == "Favorites"
                             val isRecentCat = category == "Recently Watched"
                             val isCatchupCat = category == "Catch-Up"
@@ -318,6 +371,13 @@ fun LiveTvScreen(
                                 color = if (isSelected) PeachyColors.PeachPrimary else PeachyColors.SurfaceElevated.copy(alpha = 0.55f),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(
+                                        if (attachFocusTarget) {
+                                            Modifier.focusRequester(selectedCategoryFocusRequester)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                                     .tvFocusHighlight(RoundedCornerShape(10.dp))
                                     .peachyClickable(
                                         onClick = { onCategorySelect(category) },
@@ -376,6 +436,7 @@ fun LiveTvScreen(
                             color = PeachyColors.SurfaceElevated,
                             modifier = Modifier
                                 .weight(1f)
+                                .focusRequester(categoriesFallbackFocusRequester)
                                 .tvFocusHighlight(RoundedCornerShape(10.dp))
                                 .peachyClickable(onClick = { showSortDialog = true })
                         ) {
@@ -437,6 +498,7 @@ fun LiveTvScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .onFocusChanged { isGuideFocused = it.hasFocus }
                     .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
             ) {
                 AnimatedVisibility(

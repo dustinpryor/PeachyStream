@@ -12,6 +12,7 @@ import com.peachystream.iptv.data.backup.BackupVodState
 import com.peachystream.iptv.data.backup.PeachyStreamBackup
 import com.peachystream.iptv.data.local.LiveSortOrder
 import com.peachystream.iptv.data.local.PlayerSettings
+import com.peachystream.iptv.data.local.StartupDestinationKeys
 import com.peachystream.iptv.data.local.VodSortOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,7 +52,8 @@ class SortAndBackupTest {
             autoSkipSegments = true,
             liveSortOrder = LiveSortOrder.FAVORITES_FIRST.key,
             moviesSortOrder = VodSortOrder.RELEASE_NEWEST.key,
-            showsSortOrder = VodSortOrder.RECENTLY_ADDED.key
+            showsSortOrder = VodSortOrder.RECENTLY_ADDED.key,
+            startupDestination = StartupDestinationKeys.SPORTS
         )
 
         val backup = PeachyStreamBackup(
@@ -151,6 +153,7 @@ class SortAndBackupTest {
                 "liveViewMode": "UNKNOWN_MODE",
                 "liveSortOrder": "NOT_A_REAL_SORT",
                 "moviesSortOrder": "RATING_DESC",
+                "startupDestination": "SEARCH",
                 "futureSetting": "ignored"
               },
               "sportsPreferences": {
@@ -169,6 +172,7 @@ class SortAndBackupTest {
         assertEquals("CARDS", sanitized.liveViewMode)
         assertEquals(LiveSortOrder.CHANNEL_NUMBER.key, sanitized.liveSortOrder)
         assertEquals(VodSortOrder.RATING_DESC.key, sanitized.moviesSortOrder)
+        assertEquals(StartupDestinationKeys.HOME, sanitized.startupDestination)
         assertEquals(listOf("Boston Celtics"), decoded.sportsPreferences.favoriteTeams)
     }
 

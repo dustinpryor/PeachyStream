@@ -24,6 +24,21 @@ fun isAndroidTv(context: Context): Boolean {
 
 private val Context.settingsDataStore by preferencesDataStore(name = "peachystream_settings")
 
+object StartupDestinationKeys {
+    const val HOME = "HOME"
+    const val LIVE_TV = "LIVE_TV"
+    const val SPORTS = "SPORTS"
+    const val MOVIES = "MOVIES"
+    const val SHOWS = "SHOWS"
+    const val SETTINGS = "SETTINGS"
+    val ALLOWED: Set<String> = setOf(HOME, LIVE_TV, SPORTS, MOVIES, SHOWS, SETTINGS)
+
+    fun normalize(raw: String?): String {
+        val candidate = raw?.trim()?.uppercase()
+        return if (candidate != null && candidate in ALLOWED) candidate else HOME
+    }
+}
+
 data class PlayerSettings(
     val autoPipEnabled: Boolean = true,
     val preferredResizeMode: Int = 0, // 0=FIT, 1=FILL, 2=ZOOM
@@ -41,7 +56,8 @@ data class PlayerSettings(
     val autoPlayNextEpisode: Boolean = true,
     val liveSortOrder: String = LiveSortOrder.CHANNEL_NUMBER.key,
     val moviesSortOrder: String = VodSortOrder.NAME_ASC.key,
-    val showsSortOrder: String = VodSortOrder.NAME_ASC.key
+    val showsSortOrder: String = VodSortOrder.NAME_ASC.key,
+    val startupDestination: String = StartupDestinationKeys.HOME
 )
 
 data class SportsHubPreferences(
@@ -72,6 +88,7 @@ class AppPreferences(private val context: Context) {
         val LIVE_SORT_ORDER = stringPreferencesKey("live_sort_order")
         val MOVIES_SORT_ORDER = stringPreferencesKey("movies_sort_order")
         val SHOWS_SORT_ORDER = stringPreferencesKey("shows_sort_order")
+        val STARTUP_DESTINATION = stringPreferencesKey("startup_destination")
         val SPORTS_HIDDEN_LEAGUES = stringSetPreferencesKey("sports_hidden_leagues")
         val SPORTS_FAVORITE_LEAGUES = stringSetPreferencesKey("sports_favorite_leagues")
         val SPORTS_FAVORITE_TEAMS = stringSetPreferencesKey("sports_favorite_teams")
@@ -95,7 +112,8 @@ class AppPreferences(private val context: Context) {
             autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT_EPISODE] ?: true,
             liveSortOrder = LiveSortOrder.fromKey(prefs[Keys.LIVE_SORT_ORDER]).key,
             moviesSortOrder = VodSortOrder.fromKey(prefs[Keys.MOVIES_SORT_ORDER]).key,
-            showsSortOrder = VodSortOrder.fromKey(prefs[Keys.SHOWS_SORT_ORDER]).key
+            showsSortOrder = VodSortOrder.fromKey(prefs[Keys.SHOWS_SORT_ORDER]).key,
+            startupDestination = StartupDestinationKeys.normalize(prefs[Keys.STARTUP_DESTINATION])
         )
     }
 
@@ -174,6 +192,12 @@ class AppPreferences(private val context: Context) {
         context.settingsDataStore.edit { it[Keys.SHOWS_SORT_ORDER] = order.key }
     }
 
+    suspend fun setStartupDestination(destinationKey: String) {
+        context.settingsDataStore.edit {
+            it[Keys.STARTUP_DESTINATION] = StartupDestinationKeys.normalize(destinationKey)
+        }
+    }
+
     suspend fun applyImportedPreferences(
         settings: PlayerSettings,
         sports: SportsHubPreferences
@@ -196,6 +220,7 @@ class AppPreferences(private val context: Context) {
             prefs[Keys.LIVE_SORT_ORDER] = LiveSortOrder.fromKey(settings.liveSortOrder).key
             prefs[Keys.MOVIES_SORT_ORDER] = VodSortOrder.fromKey(settings.moviesSortOrder).key
             prefs[Keys.SHOWS_SORT_ORDER] = VodSortOrder.fromKey(settings.showsSortOrder).key
+            prefs[Keys.STARTUP_DESTINATION] = StartupDestinationKeys.normalize(settings.startupDestination)
             prefs[Keys.SPORTS_HIDDEN_LEAGUES] = sports.hiddenLeagues
             prefs[Keys.SPORTS_FAVORITE_LEAGUES] = sports.favoriteLeagues
             prefs[Keys.SPORTS_FAVORITE_TEAMS] = sports.favoriteTeams

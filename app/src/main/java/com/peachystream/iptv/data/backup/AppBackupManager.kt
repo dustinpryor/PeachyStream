@@ -10,6 +10,7 @@ import com.peachystream.iptv.data.local.PlayerSettings
 import com.peachystream.iptv.data.local.PlaylistProfileEntity
 import com.peachystream.iptv.data.local.SportsChannelPinEntity
 import com.peachystream.iptv.data.local.SportsHubPreferences
+import com.peachystream.iptv.data.local.StartupDestinationKeys
 import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodUserStateEntity
 import com.peachystream.iptv.data.sync.BackgroundSyncScheduler
@@ -39,7 +40,8 @@ data class BackupPlayerSettings(
     val autoPlayNextEpisode: Boolean = true,
     val liveSortOrder: String = LiveSortOrder.CHANNEL_NUMBER.key,
     val moviesSortOrder: String = VodSortOrder.NAME_ASC.key,
-    val showsSortOrder: String = VodSortOrder.NAME_ASC.key
+    val showsSortOrder: String = VodSortOrder.NAME_ASC.key,
+    val startupDestination: String = StartupDestinationKeys.HOME
 )
 
 @Serializable
@@ -185,7 +187,8 @@ object AppBackupCodec {
         autoPlayNextEpisode = s.autoPlayNextEpisode,
         liveSortOrder = s.liveSortOrder,
         moviesSortOrder = s.moviesSortOrder,
-        showsSortOrder = s.showsSortOrder
+        showsSortOrder = s.showsSortOrder,
+        startupDestination = s.startupDestination
     )
 
     fun fromBackupSettings(b: BackupPlayerSettings): PlayerSettings = PlayerSettings(
@@ -205,7 +208,8 @@ object AppBackupCodec {
         autoPlayNextEpisode = b.autoPlayNextEpisode,
         liveSortOrder = LiveSortOrder.fromKey(b.liveSortOrder).key,
         moviesSortOrder = VodSortOrder.fromKey(b.moviesSortOrder).key,
-        showsSortOrder = VodSortOrder.fromKey(b.showsSortOrder).key
+        showsSortOrder = VodSortOrder.fromKey(b.showsSortOrder).key,
+        startupDestination = StartupDestinationKeys.normalize(b.startupDestination)
     )
 }
 

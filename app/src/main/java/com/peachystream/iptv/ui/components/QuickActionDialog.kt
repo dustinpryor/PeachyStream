@@ -93,6 +93,7 @@ fun QuickActionMenuDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.guardDialogInitialSelectKey(),
         containerColor = PeachyColors.SurfaceElevated,
         title = {
             Column {

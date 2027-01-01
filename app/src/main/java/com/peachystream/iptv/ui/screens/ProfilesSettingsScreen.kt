@@ -35,15 +35,21 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Visibility
@@ -88,6 +94,7 @@ import com.peachystream.iptv.data.local.PlaylistProfileEntity
 import com.peachystream.iptv.data.sync.BackgroundSyncScheduler
 import com.peachystream.iptv.data.update.AppUpdateInfo
 import com.peachystream.iptv.data.update.AppUpdateState
+import com.peachystream.iptv.ui.MainDestination
 import com.peachystream.iptv.ui.components.PeachyLogo
 import com.peachystream.iptv.ui.theme.AppThemePreset
 import com.peachystream.iptv.ui.theme.PeachyColors
@@ -134,6 +141,7 @@ fun ProfilesSettingsScreen(
     onSetResizeMode: (Int) -> Unit,
     onSetHardwareDecoder: (Boolean) -> Unit,
     onSetLiveViewMode: (String) -> Unit = {},
+    onSetStartupDestination: (MainDestination) -> Unit = {},
     onSetSkipDbEnabled: (Boolean) -> Unit = {},
     onSetAutoSkipSegments: (Boolean) -> Unit = {},
     onSetAutoPlayNextEpisode: (Boolean) -> Unit = {},
@@ -847,11 +855,11 @@ fun ProfilesSettingsScreen(
             }
         }
 
-        // Live TV & Player Preferences
+        // App, Live TV & Player Preferences
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Live TV & Player Preferences",
+                text = "App, Live TV & Player Preferences",
                 style = MaterialTheme.typography.titleMedium,
                 color = PeachyColors.TextPrimary
             )
@@ -864,6 +872,53 @@ fun ProfilesSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Startup Screen", color = PeachyColors.TextPrimary)
+                        Text(
+                            "Choose which tab PeachyStream opens on every launch.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PeachyColors.TextSecondary
+                        )
+                        val activeStartup = MainDestination.fromStartupKey(playerSettings.startupDestination)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MainDestination.startupChoices.forEach { dest ->
+                                val selected = dest == activeStartup
+                                val icon = when (dest) {
+                                    MainDestination.HOME -> Icons.Filled.Home
+                                    MainDestination.LIVE_TV -> Icons.Filled.LiveTv
+                                    MainDestination.SPORTS -> Icons.Filled.EmojiEvents
+                                    MainDestination.MOVIES -> Icons.Filled.Movie
+                                    MainDestination.SHOWS -> Icons.Filled.Tv
+                                    MainDestination.SETTINGS -> Icons.Filled.Person
+                                    MainDestination.SEARCH -> Icons.Filled.Home
+                                }
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSetStartupDestination(dest) },
+                                    label = { Text(dest.label) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PeachyColors.PeachPrimary,
+                                        selectedLabelColor = PeachyColors.OnPrimary,
+                                        selectedLeadingIconColor = PeachyColors.OnPrimary
+                                    ),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = PeachyColors.BorderSubtle)
+
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Live TV Guide Layout", color = PeachyColors.TextPrimary)
                         Text(

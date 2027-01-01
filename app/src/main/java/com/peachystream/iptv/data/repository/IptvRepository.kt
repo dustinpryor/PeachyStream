@@ -265,6 +265,9 @@ class IptvRepository(
         hideAdult = hideAdult
     )
 
+    fun observeRecentlyWatchedChannels(profileId: Long, hideAdult: Boolean, limit: Int = 10): Flow<List<ChannelEntity>> =
+        channelDao.observeRecentlyWatchedChannels(profileId, hideAdult, limit)
+
     fun observeRecentlyWatched(profileId: Long, vodType: VodType, hideAdult: Boolean, limit: Int = 15): Flow<List<VodItemEntity>> =
         vodDao.observeRecentlyWatched(profileId, vodType.name, hideAdult, limit)
 

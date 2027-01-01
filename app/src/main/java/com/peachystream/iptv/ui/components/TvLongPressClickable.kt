@@ -1,5 +1,6 @@
 package com.peachystream.iptv.ui.components
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -20,14 +21,26 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalViewConfiguration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+enum class LiveTvBackAction {
+    FOCUS_CATEGORIES,
+    FOCUS_MAIN_MENU,
+    PASS_THROUGH
+}
+
+enum class DialogSelectKeyDecision {
+    /** Consume and ignore this key event (held-key repeat, orphan KeyUp, or within open grace period). */
+    CONSUME_IGNORE,
+    /** Pass this key event through to normal Compose click/navigation handling. */
+    PASS_THROUGH
+}
+
 /**
- * Pure key-code classification helpers for Android TV remotes and gamepads.
+ * Pure key-code classification and navigation helpers for Android TV remotes and gamepads.
  * Kept free of non-constant Android runtime calls so JVM unit tests can exercise them directly.
  */
 object TvRemoteKeyPolicy {
@@ -37,6 +50,15 @@ object TvRemoteKeyPolicy {
     const val KEYCODE_BUTTON_A = 96
     const val KEYCODE_MENU = 82
 
+    /** Deliberate TV remote hold duration before opening the press-and-hold popup menu. */
+    const val TV_LONG_PRESS_TIMEOUT_MS = 850L
+
+    /**
+     * Grace window after a popup dialog opens during which bounced fresh Select/OK key-downs
+     * are ignored so the first menu option cannot be triggered accidentally while releasing a hold.
+     */
+    const val DIALOG_OPEN_SELECT_GUARD_MS = 350L
+
     fun isSelectKeyCode(keyCode: Int): Boolean =
         keyCode == KEYCODE_DPAD_CENTER ||
             keyCode == KEYCODE_ENTER ||
@@ -44,6 +66,93 @@ object TvRemoteKeyPolicy {
             keyCode == KEYCODE_BUTTON_A
 
     fun isContextMenuKeyCode(keyCode: Int): Boolean = keyCode == KEYCODE_MENU
+
+    /**
+     * Resolves Android TV Back button stepping on Live TV:
+     * Channels / EPG Guide -> Categories Sidebar -> Main Menu Rail -> default system Back.
+     */
+    fun resolveLiveTvBackAction(
+        isTv: Boolean,
+        isGuideFocused: Boolean,
+        isCategoriesFocused: Boolean,
+        hasMainMenuRail: Boolean
+    ): LiveTvBackAction {
+        if (!isTv) return LiveTvBackAction.PASS_THROUGH
+        return when {
+            isGuideFocused -> LiveTvBackAction.FOCUS_CATEGORIES
+            isCategoriesFocused && hasMainMenuRail -> LiveTvBackAction.FOCUS_MAIN_MENU
+            else -> LiveTvBackAction.PASS_THROUGH
+        }
+    }
+}
+
+/**
+ * Prevents a held remote Select/OK button (that opened a press-and-hold popup dialog) from
+ * automatically triggering the first focused option via held repeat KeyDown events or the
+ * subsequent release KeyUp event.
+ */
+class DialogSelectKeyGuard(
+    private val openedAtMs: Long,
+    private val guardWindowMs: Long = TvRemoteKeyPolicy.DIALOG_OPEN_SELECT_GUARD_MS
+) {
+    private var armedForKeyUp: Boolean = false
+
+    fun onKeyEvent(
+        keyCode: Int,
+        isKeyDown: Boolean,
+        isKeyUp: Boolean,
+        repeatCount: Int,
+        nowMs: Long
+    ): DialogSelectKeyDecision {
+        if (!TvRemoteKeyPolicy.isSelectKeyCode(keyCode)) {
+            if (isKeyDown) armedForKeyUp = false
+            return DialogSelectKeyDecision.PASS_THROUGH
+        }
+
+        return when {
+            isKeyDown -> {
+                if (repeatCount > 0) {
+                    DialogSelectKeyDecision.CONSUME_IGNORE
+                } else if (nowMs - openedAtMs < guardWindowMs) {
+                    armedForKeyUp = false
+                    DialogSelectKeyDecision.CONSUME_IGNORE
+                } else {
+                    armedForKeyUp = true
+                    DialogSelectKeyDecision.PASS_THROUGH
+                }
+            }
+
+            isKeyUp -> {
+                if (armedForKeyUp) {
+                    armedForKeyUp = false
+                    DialogSelectKeyDecision.PASS_THROUGH
+                } else {
+                    DialogSelectKeyDecision.CONSUME_IGNORE
+                }
+            }
+
+            else -> DialogSelectKeyDecision.PASS_THROUGH
+        }
+    }
+}
+
+/**
+ * Attach to any popup/quick-action dialog root so releasing the remote Select/OK button that
+ * opened the dialog never auto-activates the first focused menu option.
+ */
+fun Modifier.guardDialogInitialSelectKey(): Modifier = composed {
+    val guard = remember { DialogSelectKeyGuard(openedAtMs = SystemClock.uptimeMillis()) }
+    this.onPreviewKeyEvent { keyEvent ->
+        val native = keyEvent.nativeKeyEvent
+        val decision = guard.onKeyEvent(
+            keyCode = native.keyCode,
+            isKeyDown = keyEvent.type == KeyEventType.KeyDown,
+            isKeyUp = keyEvent.type == KeyEventType.KeyUp,
+            repeatCount = native.repeatCount,
+            nowMs = SystemClock.uptimeMillis()
+        )
+        decision == DialogSelectKeyDecision.CONSUME_IGNORE
+    }
 }
 
 private class RemoteHoldState {
@@ -80,8 +189,8 @@ private class RemoteHoldState {
  *
  * Compose Foundation 1.7.6's `combinedClickable` only triggers `onClick` on remote Select/Enter
  * key-up and ignores long-holds of the Select button. This modifier intercepts Select key-down
- * / key-up in `onPreviewKeyEvent` so holding Select (or pressing the Menu key) triggers
- * [onLongClick] with the same behavior as touch-and-hold on phones and tablets.
+ * / key-up in `onPreviewKeyEvent` so holding Select deliberately (or pressing the Menu key)
+ * triggers [onLongClick] with the same behavior as touch-and-hold on phones and tablets.
  */
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.peachyClickable(
@@ -91,7 +200,7 @@ fun Modifier.peachyClickable(
 ): Modifier = composed {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val longPressTimeoutMs = LocalViewConfiguration.current.longPressTimeoutMillis.coerceIn(400L, 650L)
+    val longPressTimeoutMs = TvRemoteKeyPolicy.TV_LONG_PRESS_TIMEOUT_MS
     val latestOnClick by rememberUpdatedState(onClick)
     val latestOnLongClick by rememberUpdatedState(onLongClick)
     val interactionSource = remember { MutableInteractionSource() }
@@ -149,17 +258,8 @@ fun Modifier.peachyClickable(
                                 }
                             }
                         }
-                    } else if (longClickHandler != null &&
-                        (native.flags and KeyEvent.FLAG_LONG_PRESS) != 0 &&
-                        holdState.keyDownActive &&
-                        !holdState.longPressTriggered
-                    ) {
-                        holdState.holdJob?.cancel()
-                        holdState.holdJob = null
-                        holdState.longPressTriggered = true
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        longClickHandler()
                     }
+                    // Consume both initial and repeat KeyDown events while holding Select/OK
                     true
                 }
 

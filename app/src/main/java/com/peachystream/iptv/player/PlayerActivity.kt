@@ -203,7 +203,6 @@ class PlayerActivity : ComponentActivity() {
     private var autoPlayNextEpisode by mutableStateOf(true)
     private var settingsLoaded by mutableStateOf(false)
     private var tmdbApiKey: String = ""
-    private var skipLookupTriggered = false
     private var skipSegmentsResult by mutableStateOf<SkipSegmentsResult?>(null)
     private var dismissedSkipTypes by mutableStateOf<Set<SkipSegmentType>>(emptySet())
     private var autoSkippedTypes by mutableStateOf<Set<SkipSegmentType>>(emptySet())
@@ -468,27 +467,26 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
 
-                // Fetch SkipDB timestamps once settings and stream duration are ready (or after a short fallback)
-                LaunchedEffect(settingsLoaded, skipDbEnabled, durationMs, isLiveStream, isCatchupStream, episodePlaybackKey) {
-                    if (settingsLoaded && skipDbEnabled && !isLiveStream && !isCatchupStream && !skipLookupTriggered && mediaTitle.isNotBlank()) {
-                        if (durationMs <= 0L) {
-                            delay(2_500L)
+                // Fetch SkipDB timestamps once settings are ready; wait briefly for duration without cancelling on updates
+                LaunchedEffect(settingsLoaded, skipDbEnabled, isLiveStream, isCatchupStream, episodePlaybackKey) {
+                    if (settingsLoaded && skipDbEnabled && !isLiveStream && !isCatchupStream && mediaTitle.isNotBlank()) {
+                        var waitedMs = 0
+                        while (durationMs < 10_000L && waitedMs < 4_000) {
+                            delay(200L)
+                            waitedMs += 200
                         }
-                        if (!skipLookupTriggered) {
-                            skipLookupTriggered = true
-                            val result = runCatching {
-                                container.skipDbClient.fetchSegmentsForTitle(
-                                    rawTitle = mediaTitle,
-                                    yearHint = mediaYear,
-                                    isSeries = isSeriesVod,
-                                    season = seasonNumber,
-                                    episode = episodeNumber,
-                                    durationMs = durationMs,
-                                    tmdbApiKey = tmdbApiKey
-                                )
-                            }.getOrNull()
-                            skipSegmentsResult = result
-                        }
+                        val result = runCatching {
+                            container.skipDbClient.fetchSegmentsForTitle(
+                                rawTitle = mediaTitle,
+                                yearHint = mediaYear,
+                                isSeries = isSeriesVod,
+                                season = seasonNumber,
+                                episode = episodeNumber,
+                                durationMs = durationMs,
+                                tmdbApiKey = tmdbApiKey
+                            )
+                        }.getOrNull()
+                        skipSegmentsResult = result
                     }
                 }
 
@@ -503,6 +501,7 @@ class PlayerActivity : ComponentActivity() {
                 val activeSkipSegment = remember(
                     skipSegmentsResult,
                     currentPositionMs,
+                    durationMs,
                     dismissedSkipTypes,
                     isInPip,
                     isLiveStream,
@@ -512,7 +511,7 @@ class PlayerActivity : ComponentActivity() {
                         null
                     } else {
                         skipSegmentsResult
-                            ?.activeSegmentAt(currentPositionMs)
+                            ?.activeSegmentAt(currentPositionMs, durationMs)
                             ?.takeUnless { it.type in dismissedSkipTypes }
                     }
                 }
@@ -997,8 +996,9 @@ class PlayerActivity : ComponentActivity() {
             playNextEpisode(upcoming)
             return
         }
-        val maxTarget = if (durationMs > 1_000L) durationMs - 1_000L else segment.endMs
-        val targetMs = segment.endMs.coerceAtMost(maxTarget).coerceAtLeast(0L)
+        val rawEnd = if (segment.endMs == Long.MAX_VALUE) durationMs else segment.endMs
+        val maxTarget = if (durationMs > 1_000L) durationMs - 1_000L else rawEnd
+        val targetMs = rawEnd.coerceAtMost(maxTarget).coerceAtLeast(0L)
         player.seekTo(targetMs)
         currentPositionMs = targetMs
         dismissedSkipTypes = dismissedSkipTypes + segment.type
@@ -1055,7 +1055,6 @@ class PlayerActivity : ComponentActivity() {
         resumedFromBannerMs = if (resumeMs >= VodResumeHelper.MIN_RESUME_MS) resumeMs else 0L
         currentPositionMs = resumeMs
         durationMs = 0L
-        skipLookupTriggered = false
         skipSegmentsResult = null
         dismissedSkipTypes = emptySet()
         autoSkippedTypes = emptySet()
@@ -1081,7 +1080,7 @@ class PlayerActivity : ComponentActivity() {
         val player = exoPlayer
         val activeSeg = if (!isLiveStream && !isCatchupStream) {
             skipSegmentsResult
-                ?.activeSegmentAt(currentPositionMs)
+                ?.activeSegmentAt(currentPositionMs, durationMs)
                 ?.takeUnless { it.type in dismissedSkipTypes }
         } else {
             null
@@ -2052,6 +2051,19 @@ private fun PlayerScreenContent(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(5.dp),
+                                color = Color.White.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "OK",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                         IconButton(
                             onClick = { onDismissSkipSegment(seg) },

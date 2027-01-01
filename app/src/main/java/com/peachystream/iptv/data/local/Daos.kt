@@ -361,6 +361,28 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE profileId = :profileId AND lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT :limit")
     suspend fun getRecentlyWatchedSnapshot(profileId: Long, limit: Int = 100): List<ChannelEntity>
 
+    @Query(
+        """
+        SELECT * FROM channels
+        WHERE profileId = :profileId
+          AND lastWatchedAt > 0
+          AND (:hideAdult = 0 OR isAdult = 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM hidden_categories hc
+            WHERE hc.profileId = channels.profileId
+              AND hc.scope = 'LIVE'
+              AND hc.categoryName = channels.groupTitle
+          )
+        ORDER BY lastWatchedAt DESC
+        LIMIT :limit
+        """
+    )
+    fun observeRecentlyWatchedChannels(
+        profileId: Long,
+        hideAdult: Boolean,
+        limit: Int = 10
+    ): Flow<List<ChannelEntity>>
+
     @Query("UPDATE channels SET lastWatchedAt = :timestampMs WHERE profileId = :profileId AND streamUrl = :streamUrl")
     suspend fun updateLastWatchedByStreamUrl(profileId: Long, streamUrl: String, timestampMs: Long)
 

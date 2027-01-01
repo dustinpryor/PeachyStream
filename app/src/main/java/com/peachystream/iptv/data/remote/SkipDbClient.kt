@@ -41,9 +41,19 @@ data class SkipSegmentsResult(
      * Returns the currently active skippable segment at [positionMs], leaving a small 1.5s tail
      * buffer so the button hides right before the segment naturally finishes.
      */
-    fun activeSegmentAt(positionMs: Long): SkipSegment? {
+    fun activeSegmentAt(positionMs: Long, streamDurationMs: Long = 0L): SkipSegment? {
         return segments.firstOrNull { seg ->
-            positionMs >= seg.startMs && positionMs < (seg.endMs - 1_500L).coerceAtLeast(seg.startMs + 500L)
+            val effectiveEnd = if (seg.endMs == Long.MAX_VALUE) {
+                if (streamDurationMs > seg.startMs) streamDurationMs else Long.MAX_VALUE
+            } else {
+                seg.endMs
+            }
+            val hideAt = if (effectiveEnd == Long.MAX_VALUE) {
+                Long.MAX_VALUE
+            } else {
+                (effectiveEnd - 1_500L).coerceAtLeast(seg.startMs + 500L)
+            }
+            positionMs >= seg.startMs && positionMs < hideAt
         }
     }
 }
@@ -51,6 +61,8 @@ data class SkipSegmentsResult(
 /**
  * Open, zero-key client for https://api.skipdb.tv providing crowdsourced Intro, Recap,
  * End Credits (Outro), and Preview skip timestamps for Movies and TV Shows.
+ * Uses TMDB (if configured), https://skipdb.tv title search, and the public IMDb suggestion
+ * CDN to resolve IMDb IDs cleanly.
  */
 class SkipDbClient(
     private val okHttpClient: OkHttpClient,
@@ -106,21 +118,43 @@ class SkipDbClient(
         val cacheKey = "$cleanImdb:${season ?: 0}:${episode ?: 0}:${durationSec?.div(5) ?: 0}"
         segmentCache[cacheKey]?.let { return@withContext it }
 
-        val url = buildString {
-            append("$SKIPDB_API_BASE/api/segments?imdb_id=${enc(cleanImdb)}&adjust=conservative")
-            if (season != null && episode != null && season > 0 && episode > 0) {
-                append("&season=$season&episode=$episode")
+        val url = buildSegmentsUrl(cleanImdb, season, episode, durationSec)
+        val body = executeGet(url)
+        var parsed = body?.let {
+            parseSegmentsJson(it, fallbackImdbId = cleanImdb, streamDurationMs = durationMs)
+        }
+
+        // If duration-qualified adjustment failed or yielded no usable segments, retry agnostic
+        if ((parsed == null || parsed.segments.isEmpty()) && durationSec != null) {
+            val fallbackUrl = buildSegmentsUrl(cleanImdb, season, episode, durationSec = null)
+            val fallbackBody = executeGet(fallbackUrl)
+            val fallbackParsed = fallbackBody?.let {
+                parseSegmentsJson(it, fallbackImdbId = cleanImdb, streamDurationMs = durationMs)
             }
-            if (durationSec != null) {
-                append("&duration=$durationSec")
+            if (fallbackParsed != null && (parsed == null || fallbackParsed.segments.isNotEmpty())) {
+                parsed = fallbackParsed
             }
         }
 
-        val body = executeGet(url) ?: return@withContext null
-        val parsed = parseSegmentsJson(body, fallbackImdbId = cleanImdb, streamDurationMs = durationMs)
-            ?: return@withContext null
-        segmentCache[cacheKey] = parsed
+        if (parsed != null && parsed.segments.isNotEmpty()) {
+            segmentCache[cacheKey] = parsed
+        }
         parsed
+    }
+
+    private fun buildSegmentsUrl(
+        cleanImdb: String,
+        season: Int?,
+        episode: Int?,
+        durationSec: Long?
+    ): String = buildString {
+        append("$SKIPDB_API_BASE/api/segments?imdb_id=${enc(cleanImdb)}&adjust=conservative")
+        if (season != null && episode != null && season > 0 && episode > 0) {
+            append("&season=$season&episode=$episode")
+        }
+        if (durationSec != null) {
+            append("&duration=$durationSec")
+        }
     }
 
     private suspend fun resolveImdbId(
@@ -149,17 +183,52 @@ class SkipDbClient(
             }
         }
 
-        // 2. Open SkipDB title search (no API key required!) — resolves IMDb IDs directly from SkipDB's DB
-        val searchBody = executeGet("$SKIPDB_API_BASE/api/titles/search?q=${enc(cleanTitle)}") ?: return null
-        val matchedImdb = parseBestImdbIdFromSearchJson(
-            rawJson = searchBody,
-            expectedTitle = cleanTitle,
-            expectedYear = year?.toIntOrNull(),
-            isSeries = isSeries
-        ) ?: return null
+        val expectedYear = year?.toIntOrNull()
+        val titlesToTry = buildList {
+            add(cleanTitle)
+            val withoutRegion = REGION_SUFFIX_REGEX.replace(cleanTitle, "").trim()
+            if (withoutRegion.isNotBlank() && !withoutRegion.equals(cleanTitle, ignoreCase = true)) {
+                add(withoutRegion)
+            }
+        }
 
-        imdbCache[cacheKey] = matchedImdb
-        return matchedImdb
+        for (queryTitle in titlesToTry) {
+            // 2. Open SkipDB web title search (note: hosted on skipdb.tv, not api.skipdb.tv)
+            val searchBody = executeGet("$SKIPDB_WEB_BASE/api/titles/search?q=${enc(queryTitle)}")
+            val fromSkipDb = searchBody?.let {
+                parseBestImdbIdFromSearchJson(
+                    rawJson = it,
+                    expectedTitle = queryTitle,
+                    expectedYear = expectedYear,
+                    isSeries = isSeries
+                )
+            }
+            if (fromSkipDb != null) {
+                imdbCache[cacheKey] = fromSkipDb
+                return fromSkipDb
+            }
+
+            // 3. Zero-key public IMDb suggestion CDN fallback
+            val slug = normalizeTitle(queryTitle).replace(' ', '_')
+            val firstChar = slug.firstOrNull { it.isLetterOrDigit() }
+            if (firstChar != null && slug.isNotBlank()) {
+                val imdbBody = executeGet("$IMDB_SUGGESTION_BASE/$firstChar/${enc(slug)}.json")
+                val fromImdb = imdbBody?.let {
+                    parseBestImdbIdFromImdbSuggestionJson(
+                        rawJson = it,
+                        expectedTitle = queryTitle,
+                        expectedYear = expectedYear,
+                        isSeries = isSeries
+                    )
+                }
+                if (fromImdb != null) {
+                    imdbCache[cacheKey] = fromImdb
+                    return fromImdb
+                }
+            }
+        }
+
+        return null
     }
 
     private fun executeGet(url: String): String? {
@@ -235,6 +304,81 @@ class SkipDbClient(
         return if (bestScore >= 20) bestImdb else null
     }
 
+    fun parseBestImdbIdFromImdbSuggestionJson(
+        rawJson: String,
+        expectedTitle: String,
+        expectedYear: Int?,
+        isSeries: Boolean
+    ): String? {
+        val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull() ?: return null
+        val items = root["d"] as? JsonArray ?: return null
+        val expectedNorm = normalizeTitle(expectedTitle)
+
+        var bestImdb: String? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (el in items) {
+            val obj = el as? JsonObject ?: continue
+            val imdb = obj["id"].str().trim().lowercase()
+            if (!IMDB_REGEX.matches(imdb)) continue
+
+            val name = obj["l"].str()
+            val qid = obj["qid"].str().lowercase()
+            val year = obj["y"].intOrNull()
+            val rank = obj["rank"].intOrNull()
+
+            var score = 0
+            score += if (isSeries) {
+                when (qid) {
+                    "tvseries", "tvminiseries" -> 40
+                    "tvspecial", "tvepisode" -> -20
+                    "" -> 0
+                    else -> -50
+                }
+            } else {
+                when (qid) {
+                    "movie", "tvmovie" -> 40
+                    "short", "video" -> 5
+                    "" -> 0
+                    else -> -50
+                }
+            }
+
+            val candNorm = normalizeTitle(name)
+            when {
+                candNorm == expectedNorm -> score += 100
+                candNorm.startsWith(expectedNorm) || expectedNorm.startsWith(candNorm) -> score += 55
+                candNorm.contains(expectedNorm) || expectedNorm.contains(candNorm) -> score += 30
+                else -> score -= 20
+            }
+
+            if (expectedYear != null && year != null) {
+                val diff = kotlin.math.abs(expectedYear - year)
+                score += when {
+                    diff == 0 -> 35
+                    diff == 1 -> 15
+                    else -> -25
+                }
+            }
+
+            if (rank != null && rank > 0) {
+                score += when {
+                    rank < 2_000 -> 12
+                    rank < 10_000 -> 6
+                    rank < 50_000 -> 2
+                    else -> 0
+                }
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                bestImdb = imdb
+            }
+        }
+
+        return if (bestScore >= 20) bestImdb else null
+    }
+
     fun parseSegmentsJson(
         rawJson: String,
         fallbackImdbId: String = "",
@@ -249,23 +393,31 @@ class SkipDbClient(
         for (type in SkipSegmentType.entries) {
             val segObj = segmentsObj[type.apiKey] as? JsonObject ?: continue
             val match = segObj["match"].str().lowercase().ifBlank { "exact" }
-            if (match == "out-of-range") continue
 
-            val startMs = segObj["start_ms"].longOrNull()
+            val rawStartMs = segObj["start_ms"].longOrNull()
                 ?: segObj["start_sec"].doubleOrNull()?.times(1000.0)?.toLong()
                 ?: continue
-            var endMs = segObj["end_ms"].longOrNull()
+            val rawEndMs = segObj["end_ms"].longOrNull()
                 ?: segObj["end_sec"].doubleOrNull()?.times(1000.0)?.toLong()
-                ?: if (type == SkipSegmentType.OUTRO && streamDurationMs > startMs) streamDurationMs else continue
 
             // Sentinel (0, 0) means "confirmed no segment of this type"
-            if (startMs == 0L && endMs == 0L) continue
-            if (startMs < 0L) continue
+            if (rawStartMs == 0L && rawEndMs == 0L) continue
 
-            if (type == SkipSegmentType.OUTRO && streamDurationMs > 0L && endMs > streamDurationMs) {
+            // SkipDB can shift 0ms-start recaps slightly negative (e.g. -2100ms); clamp instead of dropping
+            val startMs = rawStartMs.coerceAtLeast(0L)
+            if (streamDurationMs > 0L && startMs >= streamDurationMs - 2_000L) continue
+
+            var endMs = rawEndMs
+                ?: if (type == SkipSegmentType.OUTRO) {
+                    if (streamDurationMs > startMs) streamDurationMs else Long.MAX_VALUE
+                } else {
+                    continue
+                }
+
+            if (endMs != Long.MAX_VALUE && streamDurationMs > 0L && endMs > streamDurationMs) {
                 endMs = streamDurationMs
             }
-            if (endMs <= startMs + 2_000L) continue
+            if (endMs != Long.MAX_VALUE && endMs <= startMs + 2_000L) continue
 
             val confidence = segObj["confidence"].doubleOrNull() ?: 1.0
             parsed.add(
@@ -308,6 +460,9 @@ class SkipDbClient(
 
     companion object {
         const val SKIPDB_API_BASE = "https://api.skipdb.tv"
+        const val SKIPDB_WEB_BASE = "https://skipdb.tv"
+        const val IMDB_SUGGESTION_BASE = "https://v3.sg.media-imdb.com/suggestion"
         private val IMDB_REGEX = Regex("""^tt\d{6,10}$""")
+        private val REGION_SUFFIX_REGEX = Regex("""\s*\((?:US|USA|UK|CA|AU|EN|ENG)\)\s*$""", RegexOption.IGNORE_CASE)
     }
 }

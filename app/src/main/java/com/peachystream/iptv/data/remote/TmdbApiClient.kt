@@ -568,7 +568,7 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
         private const val TMDB_IMG_PROFILE = "https://image.tmdb.org/t/p/w185"
 
         private val leadingPrefixRegex = Regex(
-            """^(?:EN|ENG|US|USA|UK|CA|AU|FR|ES|DE|IT|PT|NL|TR|AR|IN|RU|PL|4K|UHD|FHD|HD|SD|VOD|MULTI|NF|NETFLIX|AMZN|AMAZON|HBO|MAX|HULU|DISNEY\+?|APPLE\s*TV\+?|PARAMOUNT\+?|PEACOCK)\s*[:|\-–—]\s*""",
+            """^\|?\s*(?:EN|ENG|US|USA|UK|CA|AU|FR|ES|DE|IT|PT|NL|TR|AR|IN|RU|PL|4K|UHD|FHD|HD|SD|VOD|MULTI|NF|NETFLIX|AMZN|AMAZON|HBO|MAX|HULU|DISNEY\+?|APPLE\s*TV\+?|PARAMOUNT\+?|PEACOCK)\s*[:|\-–—]\s*""",
             RegexOption.IGNORE_CASE
         )
         private val bracketTagRegex = Regex("""\[[^\]]*]""")
@@ -592,7 +592,7 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
             var working = rawTitle.trim()
             var extractedYear: String? = null
 
-            // Strip repeated leading provider tags (e.g. "US | 4K | Breaking Bad")
+            // Strip repeated leading provider tags (e.g. "US | 4K | Breaking Bad", "|US| Breaking Bad")
             repeat(3) {
                 val stripped = working.replace(leadingPrefixRegex, "").trim()
                 if (stripped == working) return@repeat
@@ -612,7 +612,7 @@ class TmdbApiClient(private val okHttpClient: OkHttpClient) {
             working = working.replace(qualityNoiseRegex, " ")
 
             // Clean up trailing standalone year if we didn't find one in parens
-            working = working.replace(Regex("""\s+"""), " ").trim().trimEnd('-', '|', ':', ' ')
+            working = working.replace(Regex("""\s+"""), " ").trim().trim('-', '|', ':', ' ')
             if (extractedYear == null) {
                 trailingYearRegex.find(working)?.let { match ->
                     val candidateTitle = working.removeSuffix(match.value).trim()
