@@ -26,7 +26,10 @@ data class PlayerSettings(
     val autoSyncEpgIntervalHours: Int = 12,
     val liveViewMode: String = "CARDS", // "CARDS" or "GRID"
     val skipDbEnabled: Boolean = true,
-    val autoSkipSegments: Boolean = false
+    val autoSkipSegments: Boolean = false,
+    val liveSortOrder: String = LiveSortOrder.CHANNEL_NUMBER.key,
+    val moviesSortOrder: String = VodSortOrder.NAME_ASC.key,
+    val showsSortOrder: String = VodSortOrder.NAME_ASC.key
 )
 
 data class SportsHubPreferences(
@@ -51,6 +54,9 @@ class AppPreferences(private val context: Context) {
         val LIVE_VIEW_MODE = stringPreferencesKey("live_view_mode")
         val SKIP_DB_ENABLED = booleanPreferencesKey("skip_db_enabled")
         val AUTO_SKIP_SEGMENTS = booleanPreferencesKey("auto_skip_segments")
+        val LIVE_SORT_ORDER = stringPreferencesKey("live_sort_order")
+        val MOVIES_SORT_ORDER = stringPreferencesKey("movies_sort_order")
+        val SHOWS_SORT_ORDER = stringPreferencesKey("shows_sort_order")
         val SPORTS_HIDDEN_LEAGUES = stringSetPreferencesKey("sports_hidden_leagues")
         val SPORTS_FAVORITE_LEAGUES = stringSetPreferencesKey("sports_favorite_leagues")
         val SPORTS_FAVORITE_TEAMS = stringSetPreferencesKey("sports_favorite_teams")
@@ -70,7 +76,10 @@ class AppPreferences(private val context: Context) {
             autoSyncEpgIntervalHours = (prefs[Keys.AUTO_SYNC_EPG_HOURS] ?: 12).coerceAtLeast(1),
             liveViewMode = prefs[Keys.LIVE_VIEW_MODE] ?: "CARDS",
             skipDbEnabled = prefs[Keys.SKIP_DB_ENABLED] ?: true,
-            autoSkipSegments = prefs[Keys.AUTO_SKIP_SEGMENTS] ?: false
+            autoSkipSegments = prefs[Keys.AUTO_SKIP_SEGMENTS] ?: false,
+            liveSortOrder = LiveSortOrder.fromKey(prefs[Keys.LIVE_SORT_ORDER]).key,
+            moviesSortOrder = VodSortOrder.fromKey(prefs[Keys.MOVIES_SORT_ORDER]).key,
+            showsSortOrder = VodSortOrder.fromKey(prefs[Keys.SHOWS_SORT_ORDER]).key
         )
     }
 
@@ -131,6 +140,45 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAutoSkipSegments(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.AUTO_SKIP_SEGMENTS] = enabled }
+    }
+
+    suspend fun setLiveSortOrder(order: LiveSortOrder) {
+        context.settingsDataStore.edit { it[Keys.LIVE_SORT_ORDER] = order.key }
+    }
+
+    suspend fun setMoviesSortOrder(order: VodSortOrder) {
+        context.settingsDataStore.edit { it[Keys.MOVIES_SORT_ORDER] = order.key }
+    }
+
+    suspend fun setShowsSortOrder(order: VodSortOrder) {
+        context.settingsDataStore.edit { it[Keys.SHOWS_SORT_ORDER] = order.key }
+    }
+
+    suspend fun applyImportedPreferences(
+        settings: PlayerSettings,
+        sports: SportsHubPreferences
+    ) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.AUTO_PIP] = settings.autoPipEnabled
+            prefs[Keys.RESIZE_MODE] = settings.preferredResizeMode.coerceIn(0, 2)
+            prefs[Keys.HARDWARE_DECODER] = settings.preferHardwareDecoder
+            prefs[Keys.USER_AGENT] = settings.defaultUserAgent.ifBlank { "PeachyStream/1.0 (Android; IPTV)" }
+            prefs[Keys.THEME_ID] = settings.themeId.ifBlank { "PEACH_GLOW" }
+            prefs[Keys.TMDB_API_KEY] = settings.tmdbApiKey.trim()
+            prefs[Keys.AUTO_SYNC_PLAYLIST_ENABLED] = settings.autoSyncPlaylistEnabled
+            prefs[Keys.AUTO_SYNC_PLAYLIST_HOURS] = settings.autoSyncPlaylistIntervalHours.coerceIn(1, 168)
+            prefs[Keys.AUTO_SYNC_EPG_ENABLED] = settings.autoSyncEpgEnabled
+            prefs[Keys.AUTO_SYNC_EPG_HOURS] = settings.autoSyncEpgIntervalHours.coerceIn(1, 168)
+            prefs[Keys.LIVE_VIEW_MODE] = if (settings.liveViewMode.equals("GRID", ignoreCase = true)) "GRID" else "CARDS"
+            prefs[Keys.SKIP_DB_ENABLED] = settings.skipDbEnabled
+            prefs[Keys.AUTO_SKIP_SEGMENTS] = settings.autoSkipSegments
+            prefs[Keys.LIVE_SORT_ORDER] = LiveSortOrder.fromKey(settings.liveSortOrder).key
+            prefs[Keys.MOVIES_SORT_ORDER] = VodSortOrder.fromKey(settings.moviesSortOrder).key
+            prefs[Keys.SHOWS_SORT_ORDER] = VodSortOrder.fromKey(settings.showsSortOrder).key
+            prefs[Keys.SPORTS_HIDDEN_LEAGUES] = sports.hiddenLeagues
+            prefs[Keys.SPORTS_FAVORITE_LEAGUES] = sports.favoriteLeagues
+            prefs[Keys.SPORTS_FAVORITE_TEAMS] = sports.favoriteTeams
+        }
     }
 
     suspend fun setLeagueHidden(leagueName: String, hidden: Boolean) {

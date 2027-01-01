@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
@@ -80,10 +81,12 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.peachystream.iptv.data.local.SeriesEpisodeEntity
 import com.peachystream.iptv.data.local.VodItemEntity
+import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.data.remote.VodCastMember
 import com.peachystream.iptv.data.remote.VodRichMetadata
 import com.peachystream.iptv.ui.ListFilterState
+import com.peachystream.iptv.ui.components.SortOrderDialog
 import com.peachystream.iptv.ui.components.VodQuickActionsDialog
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
@@ -96,6 +99,7 @@ fun VodScreen(
     categories: List<String>,
     hiddenCategoryCount: Int,
     filterState: ListFilterState,
+    sortOrder: VodSortOrder = VodSortOrder.NAME_ASC,
     recentlyWatched: List<VodItemEntity>,
     recentFavorites: List<VodItemEntity>,
     selectedSeriesEpisodes: List<SeriesEpisodeEntity>,
@@ -107,6 +111,7 @@ fun VodScreen(
     isRefreshing: Boolean = false,
     syncProgressText: String? = null,
     onRefresh: (force: Boolean) -> Unit = {},
+    onSelectSortOrder: (VodSortOrder) -> Unit = {},
     onLoadVodMetadata: (VodItemEntity) -> Unit = {},
     onClearVodMetadata: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -124,6 +129,7 @@ fun VodScreen(
 ) {
     var selectedVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
     var longPressedVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
+    var showSortDialog by remember(fixedVodType) { mutableStateOf(false) }
 
     val searchQuery = filterState.query
     val selectedCategory = filterState.category
@@ -162,22 +168,37 @@ fun VodScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     color = PeachyColors.TextPrimary
                 )
+                val subtitleText = if (isRefreshing) {
+                    syncProgressText ?: "Syncing $itemNoun..."
+                } else {
+                    buildList {
+                        add("$totalCount $itemNoun")
+                        if (sortOrder != VodSortOrder.NAME_ASC) add("Sorted: ${sortOrder.shortLabel}")
+                        if (hiddenCategoryCount > 0) add("$hiddenCategoryCount hidden")
+                    }.joinToString(" • ")
+                }
                 Text(
-                    text = if (isRefreshing) {
-                        syncProgressText ?: "Syncing $itemNoun..."
-                    } else if (hiddenCategoryCount > 0) {
-                        "$totalCount $itemNoun • $hiddenCategoryCount cats hidden"
-                    } else {
-                        "$totalCount $itemNoun available"
-                    },
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = PeachyColors.TextSecondary
+                    color = PeachyColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                IconButton(
+                    onClick = { showSortDialog = true },
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Sort,
+                        contentDescription = "Sort $itemNoun",
+                        tint = if (sortOrder != VodSortOrder.NAME_ASC) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                    )
+                }
                 IconButton(
                     onClick = onManageCategories,
                     modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
@@ -426,6 +447,16 @@ fun VodScreen(
                 }
             }
         }
+    }
+
+    if (showSortDialog) {
+        SortOrderDialog(
+            title = "Sort $screenTitle",
+            options = VodSortOrder.entries.map { it to it.label },
+            selected = sortOrder,
+            onSelect = onSelectSortOrder,
+            onDismiss = { showSortDialog = false }
+        )
     }
 
     longPressedVod?.let { item ->

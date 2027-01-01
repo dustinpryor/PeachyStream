@@ -61,6 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.peachystream.iptv.data.local.CategoryScope
+import com.peachystream.iptv.data.local.LiveSortOrder
+import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.player.PlayerActivity
 import com.peachystream.iptv.ui.MainDestination
@@ -188,6 +190,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val statusBanner by viewModel.statusBanner.collectAsState()
     val appUpdateState by viewModel.appUpdateState.collectAsState()
     val updatePromptDismissed by viewModel.updatePromptDismissed.collectAsState()
+    val isBackupBusy by viewModel.isBackupBusy.collectAsState()
 
     if (!isSessionLoaded) {
         Box(
@@ -227,6 +230,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
             savedProfiles = profiles,
             isSyncing = isSyncing,
             syncProgressText = syncProgressText,
+            isBackupBusy = isBackupBusy,
             authError = authError,
             onClearError = { viewModel.clearAuthError() },
             onLoginXtream = { name, server, user, pass, epg ->
@@ -240,6 +244,12 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
             },
             onSelectSavedProfile = { id ->
                 viewModel.switchProfile(id)
+            },
+            onImportBackupUri = { uri ->
+                viewModel.importBackupFromUri(context, uri)
+            },
+            onImportBackupFallback = {
+                viewModel.importBackupFromLocalFallback(context)
             }
         )
         return
@@ -323,6 +333,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 categories = channelCategories,
                 hiddenCategoryCount = hiddenChannelCategories.size,
                 filterState = liveFilter,
+                sortOrder = LiveSortOrder.fromKey(playerSettings.liveSortOrder),
+                onSelectSortOrder = { viewModel.setLiveSortOrder(it) },
                 nowNextMap = nowNextMap,
                 liveViewMode = playerSettings.liveViewMode,
                 epgGridProgramsByChannelId = epgGridData.programsByChannelId,
@@ -395,6 +407,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 categories = movieCategories,
                 hiddenCategoryCount = hiddenMovieCategories.size,
                 filterState = moviesFilter,
+                sortOrder = VodSortOrder.fromKey(playerSettings.moviesSortOrder),
+                onSelectSortOrder = { viewModel.setMoviesSortOrder(it) },
                 recentlyWatched = recentlyWatchedMovies,
                 recentFavorites = recentFavoriteMovies,
                 selectedSeriesEpisodes = episodes,
@@ -426,6 +440,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 categories = showCategories,
                 hiddenCategoryCount = hiddenShowCategories.size,
                 filterState = showsFilter,
+                sortOrder = VodSortOrder.fromKey(playerSettings.showsSortOrder),
+                onSelectSortOrder = { viewModel.setShowsSortOrder(it) },
                 recentlyWatched = recentlyWatchedShows,
                 recentFavorites = recentFavoriteShows,
                 selectedSeriesEpisodes = episodes,
@@ -506,6 +522,12 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 hiddenMovieCount = hiddenMovieCategories.size,
                 hiddenShowCount = hiddenShowCategories.size,
                 appUpdateState = appUpdateState,
+                isBackupBusy = isBackupBusy,
+                defaultBackupFileName = viewModel.defaultBackupFileName(),
+                onExportBackupUri = { uri -> viewModel.exportBackupToUri(context, uri) },
+                onExportBackupFallback = { viewModel.exportBackupToLocalFallback(context) },
+                onImportBackupUri = { uri -> viewModel.importBackupFromUri(context, uri) },
+                onImportBackupFallback = { viewModel.importBackupFromLocalFallback(context) },
                 onCheckForUpdates = { viewModel.checkForAppUpdates(silent = false) },
                 onDownloadUpdate = { viewModel.downloadAppUpdate(it) },
                 onInstallUpdate = { viewModel.installReadyUpdate(context) },

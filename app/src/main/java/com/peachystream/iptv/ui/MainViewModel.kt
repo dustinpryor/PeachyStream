@@ -1,6 +1,8 @@
 package com.peachystream.iptv.ui
 
 import android.content.Context
+import android.net.Uri
+import android.os.Environment
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -12,6 +14,7 @@ import com.peachystream.iptv.data.catchup.CatchupUrlBuilder
 import com.peachystream.iptv.data.local.CategoryScope
 import com.peachystream.iptv.data.local.ChannelEntity
 import com.peachystream.iptv.data.local.EpgProgramEntity
+import com.peachystream.iptv.data.local.LiveSortOrder
 import com.peachystream.iptv.data.local.ParentalPinHelper
 import com.peachystream.iptv.data.local.PlayerSettings
 import com.peachystream.iptv.data.local.PlaylistProfileEntity
@@ -19,6 +22,7 @@ import com.peachystream.iptv.data.local.SeriesEpisodeEntity
 import com.peachystream.iptv.data.local.SportsChannelPinEntity
 import com.peachystream.iptv.data.local.SportsHubPreferences
 import com.peachystream.iptv.data.local.VodItemEntity
+import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.data.remote.VodRichMetadata
 import com.peachystream.iptv.data.search.UniversalSearchEngine
@@ -33,6 +37,9 @@ import com.peachystream.iptv.data.update.AppUpdateState
 import com.peachystream.iptv.data.update.InstallLaunchResult
 import com.peachystream.iptv.ui.components.EpgGridTimelineHelper
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -46,6 +53,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -53,6 +61,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class MainDestination(val label: String) {
     LIVE_TV("Live TV"),
@@ -93,6 +102,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val tmdbClient = container.tmdbApiClient
     private val prefs = container.preferences
     private val updateManager = container.appUpdateManager
+    private val backupManager = container.appBackupManager
+
+    private val _isBackupBusy = MutableStateFlow(false)
+    val isBackupBusy: StateFlow<Boolean> = _isBackupBusy.asStateFlow()
 
     val profiles: StateFlow<List<PlaylistProfileEntity>> = repo.observeProfiles()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -211,9 +224,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("Favorites", "Recently Watched", "All"))
 
-    val channels: StateFlow<List<ChannelEntity>> = combine(profileAccess, _liveFilter) { access, filter ->
-        access to filter
-    }.flatMapLatest { (access, filter) ->
+    val channels: StateFlow<List<ChannelEntity>> = combine(
+        profileAccess,
+        _liveFilter,
+        playerSettings.map { it.liveSortOrder }.distinctUntilChanged()
+    ) { access, filter, sortOrder ->
+        Triple(access, filter, sortOrder)
+    }.flatMapLatest { (access, filter, sortOrder) ->
         val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
         repo.observeChannelsFiltered(
             profileId = p.id,
@@ -221,6 +238,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             query = filter.query.trim(),
             favoritesOnly = filter.favoritesOnly,
             hideAdult = access.hideAdult,
+            sortOrder = sortOrder,
             limit = filter.limit
         ).map { list ->
             if (access.blockedCategories.isEmpty()) list
@@ -263,9 +281,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("All"))
 
-    val movies: StateFlow<List<VodItemEntity>> = combine(profileAccess, _moviesFilter) { access, filter ->
-        access to filter
-    }.flatMapLatest { (access, filter) ->
+    val movies: StateFlow<List<VodItemEntity>> = combine(
+        profileAccess,
+        _moviesFilter,
+        playerSettings.map { it.moviesSortOrder }.distinctUntilChanged()
+    ) { access, filter, sortOrder ->
+        Triple(access, filter, sortOrder)
+    }.flatMapLatest { (access, filter, sortOrder) ->
         val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
         repo.observeVodFiltered(
             profileId = p.id,
@@ -274,6 +296,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             query = filter.query.trim(),
             favoritesOnly = filter.favoritesOnly,
             hideAdult = access.hideAdult,
+            sortOrder = sortOrder,
             limit = filter.limit
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -314,9 +337,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("All"))
 
-    val shows: StateFlow<List<VodItemEntity>> = combine(profileAccess, _showsFilter) { access, filter ->
-        access to filter
-    }.flatMapLatest { (access, filter) ->
+    val shows: StateFlow<List<VodItemEntity>> = combine(
+        profileAccess,
+        _showsFilter,
+        playerSettings.map { it.showsSortOrder }.distinctUntilChanged()
+    ) { access, filter, sortOrder ->
+        Triple(access, filter, sortOrder)
+    }.flatMapLatest { (access, filter, sortOrder) ->
         val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
         repo.observeVodFiltered(
             profileId = p.id,
@@ -325,6 +352,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             query = filter.query.trim(),
             favoritesOnly = filter.favoritesOnly,
             hideAdult = access.hideAdult,
+            sortOrder = sortOrder,
             limit = filter.limit
         )
     }
@@ -926,7 +954,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             _isLoadingEpisodes.value = true
             _selectedSeriesEpisodes.value = emptyList()
-            _selectedSeriesEpisodes.value = repo.loadSeriesEpisodesIfNeeded(series)
+            val loaded = repo.loadSeriesEpisodesIfNeeded(series)
+            backupManager.applyPendingEpisodeRestore(series.profileId)
+            _selectedSeriesEpisodes.value = if (loaded.isNotEmpty()) {
+                repo.loadSeriesEpisodesIfNeeded(series)
+            } else {
+                loaded
+            }
             _isLoadingEpisodes.value = false
         }
     }
@@ -1047,11 +1081,20 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun syncActiveProfile() {
         val id = activeProfile.value?.id ?: return
+        syncProfileById(id)
+    }
+
+    private fun syncProfileById(id: Long) {
         viewModelScope.launch {
             _isSyncing.value = true
             _syncProgressText.value = "Starting playlist sync..."
             val res = repo.syncProfile(id, includeEpg = true) { msg ->
                 _syncProgressText.value = msg
+            }
+            if (res.isSuccess) {
+                backupManager.applyPendingChannelAndPinRestore(id)
+                _sportsMatchTick.value++
+                _universalSearchRefreshTick.value++
             }
             _isSyncing.value = false
             _syncProgressText.value = null
@@ -1342,6 +1385,157 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         _selectedVodMetadata.value = null
         _vodMetadataError.value = null
         _isLoadingVodMetadata.value = false
+    }
+
+    fun setLiveSortOrder(order: LiveSortOrder) {
+        viewModelScope.launch {
+            prefs.setLiveSortOrder(order)
+        }
+    }
+
+    fun setMoviesSortOrder(order: VodSortOrder) {
+        viewModelScope.launch {
+            prefs.setMoviesSortOrder(order)
+        }
+    }
+
+    fun setShowsSortOrder(order: VodSortOrder) {
+        viewModelScope.launch {
+            prefs.setShowsSortOrder(order)
+        }
+    }
+
+    fun defaultBackupFileName(): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        return "PeachyStream-Backup-$stamp.json"
+    }
+
+    fun exportBackupToUri(context: Context, uri: Uri) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            try {
+                val json = backupManager.exportFullBackupJson().getOrThrow()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Could not open selected destination file for writing.")
+                }
+                _statusBanner.value = "Full PeachyStream backup exported!"
+            } catch (e: Exception) {
+                _statusBanner.value = "Backup export failed: ${e.message ?: "Unknown error"}"
+            } finally {
+                _isBackupBusy.value = false
+            }
+        }
+    }
+
+    fun exportBackupToLocalFallback(context: Context) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            try {
+                val json = backupManager.exportFullBackupJson().getOrThrow()
+                val savedFile = withContext(Dispatchers.IO) {
+                    val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                        ?: context.filesDir
+                    if (!dir.exists()) dir.mkdirs()
+                    val file = File(dir, defaultBackupFileName())
+                    file.writeText(json, Charsets.UTF_8)
+                    file
+                }
+                _statusBanner.value = "Backup saved to ${savedFile.absolutePath}"
+            } catch (e: Exception) {
+                _statusBanner.value = "Backup export failed: ${e.message ?: "Unknown error"}"
+            } finally {
+                _isBackupBusy.value = false
+            }
+        }
+    }
+
+    fun importBackupFromUri(context: Context, uri: Uri) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            _authError.value = null
+            try {
+                val rawJson = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: error("Could not read selected backup file.")
+                }
+                performBackupImport(rawJson)
+            } catch (e: Exception) {
+                val msg = "Backup import failed: ${e.message ?: "Invalid backup file"}"
+                _authError.value = msg
+                _statusBanner.value = msg
+            } finally {
+                _isBackupBusy.value = false
+            }
+        }
+    }
+
+    fun importBackupFromLocalFallback(context: Context) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            _authError.value = null
+            try {
+                val latestFile = withContext(Dispatchers.IO) {
+                    val dirs = listOfNotNull(
+                        context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                        context.filesDir
+                    )
+                    dirs.flatMap { dir ->
+                        dir.listFiles { f ->
+                            f.isFile && f.name.startsWith("PeachyStream-Backup") && f.name.endsWith(".json")
+                        }?.toList().orEmpty()
+                    }.maxByOrNull { it.lastModified() }
+                } ?: error("No PeachyStream-Backup-*.json found in app Downloads folder.")
+
+                val rawJson = withContext(Dispatchers.IO) {
+                    latestFile.readText(Charsets.UTF_8)
+                }
+                performBackupImport(rawJson)
+            } catch (e: Exception) {
+                val msg = "Backup import failed: ${e.message ?: "Could not load local backup"}"
+                _authError.value = msg
+                _statusBanner.value = msg
+            } finally {
+                _isBackupBusy.value = false
+            }
+        }
+    }
+
+    private suspend fun performBackupImport(rawJson: String) {
+        val summary = backupManager.importFullBackupJson(rawJson).getOrThrow()
+        val updatedSettings = prefs.playerSettings.first()
+        com.peachystream.iptv.data.sync.BackgroundSyncScheduler.applySettings(
+            container.appContext,
+            updatedSettings
+        )
+        tmdbClient.clearCache()
+        resetTabFilters()
+        _sportsMatchTick.value++
+        _universalSearchRefreshTick.value++
+
+        val details = buildList {
+            if (summary.profileCount > 0) add("${summary.profileCount} profile(s)")
+            if (summary.hiddenCategoryCount > 0) add("${summary.hiddenCategoryCount} hidden categories")
+            val favHistCount = summary.channelActivityCount + summary.vodStateCount + summary.episodeProgressCount
+            if (favHistCount > 0) add("$favHistCount favorites/history items")
+        }.joinToString(", ")
+
+        _statusBanner.value = if (summary.activeProfileIdToSync != null) {
+            "Backup restored ($details)! Syncing playlist now..."
+        } else {
+            "Full backup restored${if (details.isNotBlank()) " ($details)" else ""}!"
+        }
+
+        summary.activeProfileIdToSync?.let { profileId ->
+            syncProfileById(profileId)
+        }
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

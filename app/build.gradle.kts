@@ -142,6 +142,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-session:$media3Version")
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
+    // Software FFmpeg audio decoder for AC-3, E-AC-3, Atmos/JOC, DTS, TrueHD, MP2, FLAC, Opus, etc.
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
     // Room Database
     val roomVersion = "2.6.1"

@@ -2,6 +2,7 @@ package com.peachystream.iptv
 
 import android.app.Application
 import android.content.Context
+import com.peachystream.iptv.data.backup.AppBackupManager
 import com.peachystream.iptv.data.local.AppPreferences
 import com.peachystream.iptv.data.local.PeachyDatabase
 import com.peachystream.iptv.data.remote.SkipDbClient
@@ -37,6 +38,7 @@ class AppContainer(application: Application) {
     val repository: IptvRepository = IptvRepository(database, okHttpClient, xtreamApiClient)
     val sportsFeedClient: SportsFeedClient = SportsFeedClient(okHttpClient)
     val appUpdateManager: AppUpdateManager = AppUpdateManager(okHttpClient)
+    val appBackupManager: AppBackupManager = AppBackupManager(appContext, database, preferences)
 }
 
 class PeachyStreamApp : Application() {

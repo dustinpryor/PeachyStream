@@ -66,6 +66,7 @@ class IptvRepository(
         query: String,
         favoritesOnly: Boolean,
         hideAdult: Boolean,
+        sortOrder: String = "CHANNEL_NUMBER",
         limit: Int
     ): Flow<List<ChannelEntity>> = channelDao.observeChannelsFiltered(
         profileId = profileId,
@@ -73,6 +74,7 @@ class IptvRepository(
         query = query,
         favoritesOnly = favoritesOnly,
         hideAdult = hideAdult,
+        sortOrder = sortOrder,
         limit = limit
     )
 
@@ -194,6 +196,7 @@ class IptvRepository(
         query: String,
         favoritesOnly: Boolean,
         hideAdult: Boolean,
+        sortOrder: String = "NAME_ASC",
         limit: Int
     ): Flow<List<VodItemEntity>> = vodDao.observeVodFiltered(
         profileId = profileId,
@@ -202,6 +205,7 @@ class IptvRepository(
         query = query,
         favoritesOnly = favoritesOnly,
         hideAdult = hideAdult,
+        sortOrder = sortOrder,
         limit = limit
     )
 

@@ -1,5 +1,6 @@
 package com.peachystream.iptv.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -75,12 +77,15 @@ fun LoginScreen(
     savedProfiles: List<PlaylistProfileEntity>,
     isSyncing: Boolean,
     syncProgressText: String? = null,
+    isBackupBusy: Boolean = false,
     authError: String?,
     onClearError: () -> Unit,
     onLoginXtream: (name: String, server: String, username: String, password: String, epgUrl: String?) -> Unit,
     onLoginM3uUrl: (name: String, m3uUrl: String, epgUrl: String?) -> Unit,
     onLoginLocalM3u: (name: String, rawContent: String, epgUrl: String?) -> Unit,
     onSelectSavedProfile: (Long) -> Unit,
+    onImportBackupUri: (Uri) -> Unit = {},
+    onImportBackupFallback: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -95,6 +100,16 @@ fun LoginScreen(
     var localM3uContent by remember { mutableStateOf<String?>(null) }
     var localFileLabel by rememberSaveable { mutableStateOf("No playlist file selected") }
     var localValidationError by remember { mutableStateOf<String?>(null) }
+
+    val backupPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            localValidationError = null
+            onClearError()
+            onImportBackupUri(uri)
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -437,6 +452,37 @@ fun LoginScreen(
                         }
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        backupPicker.launch(arrayOf("application/json", "text/*", "*/*"))
+                    }.onFailure {
+                        onImportBackupFallback()
+                    }
+                },
+                enabled = !isSyncing && !isBackupBusy,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .tvFocusHighlight(RoundedCornerShape(14.dp))
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Upload,
+                    contentDescription = null,
+                    tint = PeachyColors.PeachPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isBackupBusy) "Restoring backup..." else "Restore from PeachyStream Backup File",
+                    color = PeachyColors.PeachSoft,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
             // Quick switch back into previously saved profiles after signing out

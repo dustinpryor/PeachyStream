@@ -1,9 +1,14 @@
 package com.peachystream.iptv.player
 
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
+import android.graphics.drawable.Icon as AndroidIcon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
@@ -12,6 +17,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -83,6 +91,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -91,8 +100,10 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.peachystream.iptv.PeachyStreamApp
@@ -112,7 +123,8 @@ data class TrackOption(
     val trackIndex: Int,
     val label: String,
     val isSelected: Boolean,
-    val trackGroup: Tracks.Group
+    val trackGroup: Tracks.Group,
+    val isSupported: Boolean = true
 )
 
 @OptIn(UnstableApi::class)
@@ -138,6 +150,8 @@ class PlayerActivity : ComponentActivity() {
     private var audioTracks by mutableStateOf<List<TrackOption>>(emptyList())
     private var subtitleTracks by mutableStateOf<List<TrackOption>>(emptyList())
     private var subtitlesDisabled by mutableStateOf(false)
+    private var userSelectedAudioTrack = false
+    private var autoSelectedAudioForCurrentStream = false
     private var liveChannels by mutableStateOf<List<ChannelEntity>>(emptyList())
     private var activeChannelIndex by mutableIntStateOf(-1)
     private var showChannelDrawer by mutableStateOf(false)
@@ -203,6 +217,7 @@ class PlayerActivity : ComponentActivity() {
             autoSkipSegments = settings.autoSkipSegments
             tmdbApiKey = settings.tmdbApiKey
             settingsLoaded = true
+            updatePipParams()
 
             if (isLiveStream) {
                 if (channelId > 0L) {
@@ -227,6 +242,16 @@ class PlayerActivity : ComponentActivity() {
             }
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ContextCompat.registerReceiver(
+                this,
+                pipActionReceiver,
+                IntentFilter(ACTION_PIP_TOGGLE_PLAY),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            pipReceiverRegistered = true
+        }
+
         val headers = buildMap {
             if (!referrer.isNullOrBlank()) put("Referer", referrer)
         }
@@ -234,7 +259,30 @@ class PlayerActivity : ComponentActivity() {
             .setUserAgent(userAgent?.takeIf { it.isNotBlank() } ?: "PeachyStream/1.0 (Android; IPTV)")
             .setDefaultRequestProperties(headers)
 
-        val player = ExoPlayer.Builder(this)
+        // Enable bundled FFmpeg software audio decoding (AC-3, E-AC-3, Atmos/JOC, DTS, TrueHD, MP2, etc.)
+        // while keeping native hardware video decoding untouched and falling back cleanly on codec errors.
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        val trackSelector = DefaultTrackSelector(this).apply {
+            parameters = buildUponParameters()
+                .setPreferredAudioLanguages("en", "eng")
+                .setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN)
+                .setExceedAudioConstraintsIfNecessary(true)
+                .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                .setAllowAudioMixedChannelCountAdaptiveness(true)
+                .build()
+        }
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(if (isLiveStream) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        val player = ExoPlayer.Builder(this, renderersFactory)
+            .setTrackSelector(trackSelector)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
         exoPlayer = player
@@ -242,6 +290,7 @@ class PlayerActivity : ComponentActivity() {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                updatePipParams()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -461,6 +510,12 @@ class PlayerActivity : ComponentActivity() {
         if (url.isBlank()) return
         isBuffering = true
         errorText = null
+        userSelectedAudioTrack = false
+        autoSelectedAudioForCurrentStream = false
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .build()
         val mediaItem = MediaItem.fromUri(url)
         player.setMediaItem(mediaItem)
         if (startPositionMs > 0L) {
@@ -493,6 +548,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun refreshAvailableTracks(tracks: Tracks) {
         val audios = mutableListOf<TrackOption>()
+        val audioCandidates = mutableListOf<Pair<AudioTrackCandidate, Tracks.Group>>()
         val subs = mutableListOf<TrackOption>()
 
         tracks.groups.forEachIndexed { groupIdx, group ->
@@ -500,19 +556,30 @@ class PlayerActivity : ComponentActivity() {
                 C.TRACK_TYPE_AUDIO -> {
                     for (i in 0 until group.length) {
                         val fmt = group.getTrackFormat(i)
-                        val lang = fmt.language ?: "Unknown"
-                        val labelParts = listOfNotNull(
-                            fmt.label,
-                            lang.uppercase(),
-                            fmt.channelCount.takeIf { it > 0 }?.let { "${it}ch" }
-                        ).distinct()
+                        val supported = group.isTrackSupported(i)
+                        val candidate = AudioTrackCandidate(
+                            groupIndex = groupIdx,
+                            trackIndex = i,
+                            language = fmt.language,
+                            label = fmt.label,
+                            mimeType = fmt.sampleMimeType,
+                            codecs = fmt.codecs,
+                            channelCount = fmt.channelCount,
+                            bitrate = fmt.bitrate,
+                            roleFlags = fmt.roleFlags,
+                            selectionFlags = fmt.selectionFlags,
+                            isSupported = supported,
+                            isSelected = group.isTrackSelected(i)
+                        )
+                        audioCandidates.add(candidate to group)
                         audios.add(
                             TrackOption(
                                 groupIndex = groupIdx,
                                 trackIndex = i,
-                                label = labelParts.joinToString(" • ").ifBlank { "Audio Track ${i + 1}" },
-                                isSelected = group.isTrackSelected(i),
-                                trackGroup = group
+                                label = AudioTrackSelectorHelper.formatTrackLabel(candidate),
+                                isSelected = candidate.isSelected,
+                                trackGroup = group,
+                                isSupported = supported
                             )
                         )
                     }
@@ -521,15 +588,19 @@ class PlayerActivity : ComponentActivity() {
                 C.TRACK_TYPE_TEXT -> {
                     for (i in 0 until group.length) {
                         val fmt = group.getTrackFormat(i)
-                        val lang = fmt.language ?: "Subtitle"
-                        val labelParts = listOfNotNull(fmt.label, lang.uppercase()).distinct()
+                        val lang = AudioTrackSelectorHelper.friendlyLanguageName(fmt.language)
+                        val labelParts = listOfNotNull(
+                            fmt.label?.takeIf { it.isNotBlank() },
+                            lang.takeIf { it != "Original" || fmt.label.isNullOrBlank() }
+                        ).distinct()
                         subs.add(
                             TrackOption(
                                 groupIndex = groupIdx,
                                 trackIndex = i,
                                 label = labelParts.joinToString(" • ").ifBlank { "Subtitle ${i + 1}" },
                                 isSelected = group.isTrackSelected(i),
-                                trackGroup = group
+                                trackGroup = group,
+                                isSupported = group.isTrackSupported(i)
                             )
                         )
                     }
@@ -538,6 +609,34 @@ class PlayerActivity : ComponentActivity() {
         }
         audioTracks = audios
         subtitleTracks = subs
+
+        // Automatically ensure the best supported primary English / default audio track is active
+        // (avoids Audio Description, Commentary, or foreign fallback tracks on multi-track VOD files).
+        if (!userSelectedAudioTrack && !autoSelectedAudioForCurrentStream && audioCandidates.isNotEmpty()) {
+            val best = AudioTrackSelectorHelper.pickBestAudioTrack(audioCandidates.map { it.first })
+            if (best != null) {
+                autoSelectedAudioForCurrentStream = true
+                if (!best.isSelected) {
+                    val targetGroup = audioCandidates.firstOrNull {
+                        it.first.groupIndex == best.groupIndex && it.first.trackIndex == best.trackIndex
+                    }?.second
+                    if (targetGroup != null) {
+                        val player = exoPlayer
+                        if (player != null) {
+                            player.trackSelectionParameters = player.trackSelectionParameters
+                                .buildUpon()
+                                .setOverrideForType(
+                                    TrackSelectionOverride(
+                                        targetGroup.mediaTrackGroup,
+                                        listOf(best.trackIndex)
+                                    )
+                                )
+                                .build()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun applyTrackSelection(option: TrackOption) {
@@ -546,6 +645,8 @@ class PlayerActivity : ComponentActivity() {
         if (option.trackGroup.type == C.TRACK_TYPE_TEXT) {
             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             subtitlesDisabled = false
+        } else if (option.trackGroup.type == C.TRACK_TYPE_AUDIO) {
+            userSelectedAudioTrack = true
         }
         builder.setOverrideForType(
             TrackSelectionOverride(option.trackGroup.mediaTrackGroup, listOf(option.trackIndex))
@@ -562,20 +663,70 @@ class PlayerActivity : ComponentActivity() {
             .build()
     }
 
+    private var pipReceiverRegistered = false
+
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_PIP_TOGGLE_PLAY) {
+                val player = exoPlayer ?: return
+                if (player.isPlaying) player.pause() else player.play()
+                updatePipParams()
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun buildPipParams(): PictureInPictureParams {
+        val toggleIntent = PendingIntent.getBroadcast(
+            this,
+            101,
+            Intent(ACTION_PIP_TOGGLE_PLAY).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val playingNow = exoPlayer?.isPlaying ?: isPlaying
+        val iconRes = if (playingNow) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val label = if (playingNow) "Pause" else "Play"
+        val action = RemoteAction(
+            AndroidIcon.createWithResource(this, iconRes),
+            label,
+            label,
+            toggleIntent
+        )
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setActions(listOf(action))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoPipEnabled && playingNow)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun updatePipParams() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { setPictureInPictureParams(buildPipParams()) }
+        }
+    }
+
     private fun enterPipIfSupported() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                enterPictureInPictureMode(params)
+                isInPip = true
+                showControls = false
+                showChannelDrawer = false
+                showTrackDialog = null
+                enterPictureInPictureMode(buildPipParams())
             }
         }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (autoPipEnabled && isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+            autoPipEnabled &&
+            (exoPlayer?.isPlaying == true || isPlaying)
+        ) {
             enterPipIfSupported()
         }
     }
@@ -587,7 +738,10 @@ class PlayerActivity : ComponentActivity() {
             showControls = false
             showChannelDrawer = false
             showTrackDialog = null
+        } else {
+            hideSystemBars()
         }
+        updatePipParams()
     }
 
     private fun performSkipSegment(segment: SkipSegment) {
@@ -662,10 +816,10 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        // Do NOT pause ExoPlayer in onPause(): Android keeps PiP and multi-window activities
+        // in the paused (but still started & visible) state. Playback pauses cleanly in onStop()
+        // when the user actually closes PiP or backgrounds the app without PiP.
         persistVodProgress()
-        if (!isInPip) {
-            exoPlayer?.pause()
-        }
     }
 
     override fun onStop() {
@@ -675,6 +829,10 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (pipReceiverRegistered) {
+            runCatching { unregisterReceiver(pipActionReceiver) }
+            pipReceiverRegistered = false
+        }
         persistVodProgress()
         exoPlayer?.release()
         exoPlayer = null
@@ -706,6 +864,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val ACTION_PIP_TOGGLE_PLAY = "com.peachystream.iptv.ACTION_PIP_TOGGLE_PLAY"
         private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_SUBTITLE = "extra_subtitle"
         private const val EXTRA_STREAM_URL = "extra_stream_url"
@@ -1280,41 +1439,54 @@ private fun TrackSelectorDialog(
         containerColor = PeachyColors.SurfaceDark,
         title = { Text(title, color = PeachyColors.TextPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.heightIn(max = 360.dp)
+            ) {
                 if (includeDisableOption) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isDisabled) PeachyColors.PeachPrimary.copy(alpha = 0.22f) else PeachyColors.SurfaceElevated,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onDisable)
-                    ) {
-                        Text(
-                            text = "Off / Disabled",
-                            color = if (isDisabled) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isDisabled) PeachyColors.PeachPrimary.copy(alpha = 0.22f) else PeachyColors.SurfaceElevated,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onDisable)
+                        ) {
+                            Text(
+                                text = "Off / Disabled",
+                                color = if (isDisabled) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
                 }
                 if (options.isEmpty()) {
-                    Text(
-                        text = "No alternate tracks reported by this stream.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PeachyColors.TextSecondary
-                    )
+                    item {
+                        Text(
+                            text = "No alternate tracks reported by this stream.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PeachyColors.TextSecondary
+                        )
+                    }
                 } else {
-                    options.forEach { opt ->
+                    items(options) { opt ->
                         val active = opt.isSelected && !isDisabled
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = if (active) PeachyColors.PeachPrimary.copy(alpha = 0.22f) else PeachyColors.SurfaceElevated,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSelect(opt) }
+                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                .clickable(enabled = opt.isSupported) { onSelect(opt) }
                         ) {
                             Text(
                                 text = opt.label,
-                                color = if (active) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
+                                color = when {
+                                    active -> PeachyColors.PeachPrimary
+                                    !opt.isSupported -> PeachyColors.TextSecondary.copy(alpha = 0.55f)
+                                    else -> PeachyColors.TextPrimary
+                                },
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.padding(12.dp)
                             )

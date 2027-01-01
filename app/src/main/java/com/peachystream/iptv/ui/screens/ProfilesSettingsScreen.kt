@@ -1,5 +1,6 @@
 package com.peachystream.iptv.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -29,9 +30,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -103,6 +107,12 @@ fun ProfilesSettingsScreen(
     hiddenMovieCount: Int = 0,
     hiddenShowCount: Int = 0,
     appUpdateState: AppUpdateState = AppUpdateState.Idle,
+    isBackupBusy: Boolean = false,
+    defaultBackupFileName: String = "PeachyStream-Backup.json",
+    onExportBackupUri: (Uri) -> Unit = {},
+    onExportBackupFallback: () -> Unit = {},
+    onImportBackupUri: (Uri) -> Unit = {},
+    onImportBackupFallback: () -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onDownloadUpdate: (AppUpdateInfo) -> Unit = {},
     onInstallUpdate: () -> Unit = {},
@@ -136,6 +146,18 @@ fun ProfilesSettingsScreen(
     var tmdbKeyDraft by remember(playerSettings.tmdbApiKey) { mutableStateOf(playerSettings.tmdbApiKey) }
     var showTmdbKey by remember { mutableStateOf(false) }
     val dateFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.US) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) onExportBackupUri(uri)
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportBackupUri(uri)
+    }
 
     LazyColumn(
         modifier = modifier
@@ -939,6 +961,96 @@ fun ProfilesSettingsScreen(
                         modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
                     ) {
                         Text("Sign Out / Switch Account")
+                    }
+                }
+            }
+        }
+
+        // Full App Backup & Restore (transfer everything to another device)
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Backup,
+                            contentDescription = null,
+                            tint = PeachyColors.PeachPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Backup & Restore (All Devices)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PeachyColors.TextPrimary
+                        )
+                    }
+
+                    Text(
+                        text = "Export everything — profiles, playlist credentials, theme, TMDB key, sort orders, auto-sync, Sports Hub preferences, hidden categories, favorites, watch history, resume points & pinned channels — to a single file you can import on any other device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PeachyColors.TextSecondary
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    exportBackupLauncher.launch(defaultBackupFileName)
+                                }.onFailure {
+                                    onExportBackupFallback()
+                                }
+                            },
+                            enabled = !isBackupBusy && !isSyncing,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PeachyColors.PeachPrimary,
+                                contentColor = PeachyColors.OnPrimary
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isBackupBusy) "Working..." else "Export Full Backup",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                                }.onFailure {
+                                    onImportBackupFallback()
+                                }
+                            },
+                            enabled = !isBackupBusy && !isSyncing,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Upload,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Import Backup File")
+                        }
                     }
                 }
             }

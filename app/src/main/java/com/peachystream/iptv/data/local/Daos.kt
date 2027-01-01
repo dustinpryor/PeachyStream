@@ -36,6 +36,9 @@ interface ProfileDao {
     @Query("SELECT * FROM playlist_profiles ORDER BY id ASC LIMIT 1")
     suspend fun getFirstProfile(): PlaylistProfileEntity?
 
+    @Query("SELECT * FROM playlist_profiles ORDER BY id ASC")
+    suspend fun getAllSnapshot(): List<PlaylistProfileEntity>
+
     @Query("DELETE FROM playlist_profiles WHERE id = :profileId")
     suspend fun deleteById(profileId: Long)
 
@@ -94,8 +97,12 @@ interface ChannelDao {
           )
         ORDER BY
           CASE WHEN :category = 'Recently Watched' THEN lastWatchedAt ELSE 0 END DESC,
+          CASE WHEN :sortOrder = 'FAVORITES_FIRST' THEN isFavorite ELSE 0 END DESC,
+          CASE WHEN :sortOrder = 'RECENTLY_WATCHED' THEN lastWatchedAt ELSE 0 END DESC,
+          CASE WHEN :sortOrder = 'NAME_ASC' THEN LOWER(name) ELSE '' END ASC,
+          CASE WHEN :sortOrder = 'NAME_DESC' THEN LOWER(name) ELSE '' END DESC,
           channelNumber ASC,
-          name ASC
+          LOWER(name) ASC
         LIMIT :limit
         """
     )
@@ -105,6 +112,7 @@ interface ChannelDao {
         query: String,
         favoritesOnly: Boolean,
         hideAdult: Boolean,
+        sortOrder: String = "CHANNEL_NUMBER",
         limit: Int
     ): Flow<List<ChannelEntity>>
 
@@ -305,6 +313,45 @@ interface ChannelDao {
     @Query("SELECT streamUrl FROM channels WHERE profileId = :profileId AND isFavorite = 1")
     suspend fun getFavoriteStreamUrls(profileId: Long): List<String>
 
+    @Query("SELECT * FROM channels WHERE profileId = :profileId AND (isFavorite = 1 OR lastWatchedAt > 0)")
+    suspend fun getUserActivitySnapshot(profileId: Long): List<ChannelEntity>
+
+    @Query(
+        """
+        UPDATE channels
+        SET isFavorite = CASE WHEN :isFavorite = 1 THEN 1 ELSE isFavorite END,
+            lastWatchedAt = CASE WHEN :lastWatchedAt > lastWatchedAt THEN :lastWatchedAt ELSE lastWatchedAt END
+        WHERE profileId = :profileId AND streamUrl = :streamUrl
+        """
+    )
+    suspend fun restoreUserActivityByStreamUrl(
+        profileId: Long,
+        streamUrl: String,
+        isFavorite: Boolean,
+        lastWatchedAt: Long
+    ): Int
+
+    @Query(
+        """
+        UPDATE channels
+        SET isFavorite = CASE WHEN :isFavorite = 1 THEN 1 ELSE isFavorite END,
+            lastWatchedAt = CASE WHEN :lastWatchedAt > lastWatchedAt THEN :lastWatchedAt ELSE lastWatchedAt END
+        WHERE profileId = :profileId AND LOWER(name) = LOWER(:name)
+        """
+    )
+    suspend fun restoreUserActivityByName(
+        profileId: Long,
+        name: String,
+        isFavorite: Boolean,
+        lastWatchedAt: Long
+    ): Int
+
+    @Query("SELECT * FROM channels WHERE profileId = :profileId AND streamUrl = :streamUrl LIMIT 1")
+    suspend fun getByStreamUrl(profileId: Long, streamUrl: String): ChannelEntity?
+
+    @Query("SELECT * FROM channels WHERE profileId = :profileId AND LOWER(name) = LOWER(:name) LIMIT 1")
+    suspend fun getByName(profileId: Long, name: String): ChannelEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(channels: List<ChannelEntity>)
 
@@ -468,7 +515,14 @@ interface VodDao {
               AND hc.scope = vod_items.vodType
               AND hc.categoryName = vod_items.categoryName
           )
-        ORDER BY name ASC
+        ORDER BY
+          CASE WHEN :sortOrder = 'FAVORITES_FIRST' THEN isFavorite ELSE 0 END DESC,
+          CASE WHEN :sortOrder = 'RECENTLY_ADDED' THEN id ELSE 0 END DESC,
+          CASE WHEN :sortOrder = 'RELEASE_NEWEST' THEN CASE WHEN releaseYear != '' THEN releaseYear ELSE '0000' END ELSE '' END DESC,
+          CASE WHEN :sortOrder = 'RELEASE_OLDEST' THEN CASE WHEN releaseYear != '' THEN releaseYear ELSE '9999' END ELSE '' END ASC,
+          CASE WHEN :sortOrder = 'RATING_DESC' THEN CAST(rating AS REAL) ELSE 0.0 END DESC,
+          CASE WHEN :sortOrder = 'NAME_DESC' THEN LOWER(name) ELSE '' END DESC,
+          LOWER(name) ASC
         LIMIT :limit
         """
     )
@@ -479,6 +533,7 @@ interface VodDao {
         query: String,
         favoritesOnly: Boolean,
         hideAdult: Boolean,
+        sortOrder: String = "NAME_ASC",
         limit: Int
     ): Flow<List<VodItemEntity>>
 
@@ -719,6 +774,26 @@ interface EpisodeDao {
         timestampMs: Long
     )
 
+    @Query("SELECT * FROM series_episodes WHERE profileId = :profileId AND (lastWatchedAt > 0 OR resumePositionMs > 0)")
+    suspend fun getWatchedEpisodesSnapshot(profileId: Long): List<SeriesEpisodeEntity>
+
+    @Query(
+        """
+        UPDATE series_episodes
+        SET resumePositionMs = :positionMs,
+            durationMs = CASE WHEN :durationMs > 0 THEN :durationMs ELSE durationMs END,
+            lastWatchedAt = CASE WHEN :timestampMs > lastWatchedAt THEN :timestampMs ELSE lastWatchedAt END
+        WHERE profileId = :profileId AND streamUrl = :streamUrl
+        """
+    )
+    suspend fun restoreProgressByStreamUrl(
+        profileId: Long,
+        streamUrl: String,
+        positionMs: Long,
+        durationMs: Long,
+        timestampMs: Long
+    ): Int
+
     @Query("DELETE FROM series_episodes WHERE seriesId = :seriesId")
     suspend fun deleteForSeries(seriesId: Long)
 
@@ -748,6 +823,9 @@ interface SportsPinDao {
 interface HiddenCategoryDao {
     @Query("SELECT categoryName FROM hidden_categories WHERE profileId = :profileId AND scope = :scope")
     fun observeHiddenCategoryNames(profileId: Long, scope: String): Flow<List<String>>
+
+    @Query("SELECT * FROM hidden_categories WHERE profileId = :profileId")
+    suspend fun getAllForProfile(profileId: Long): List<HiddenCategoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entity: HiddenCategoryEntity)

@@ -1,6 +1,7 @@
 # PeachyStream ProGuard / R8 Rules
 -keepattributes *Annotation*, InnerClasses, Signature, EnclosingMethod
 -keep class com.peachystream.iptv.data.local.** { *; }
+-keep class com.peachystream.iptv.data.backup.** { *; }
 -keep class com.peachystream.iptv.data.remote.** { *; }
 -keep class com.peachystream.iptv.data.sports.** { *; }
 -keep class com.peachystream.iptv.data.sync.** { *; }

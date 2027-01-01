@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
@@ -76,10 +77,12 @@ import coil.compose.AsyncImage
 import com.peachystream.iptv.data.catchup.CatchupProgram
 import com.peachystream.iptv.data.local.ChannelEntity
 import com.peachystream.iptv.data.local.EpgProgramEntity
+import com.peachystream.iptv.data.local.LiveSortOrder
 import com.peachystream.iptv.ui.ChannelNowNext
 import com.peachystream.iptv.ui.ListFilterState
 import com.peachystream.iptv.ui.components.ChannelQuickActionsDialog
 import com.peachystream.iptv.ui.components.LiveEpgGridView
+import com.peachystream.iptv.ui.components.SortOrderDialog
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
 import java.text.SimpleDateFormat
@@ -96,6 +99,7 @@ fun LiveTvScreen(
     filterState: ListFilterState,
     nowNextMap: Map<Long, ChannelNowNext>,
     liveViewMode: String = "CARDS",
+    sortOrder: LiveSortOrder = LiveSortOrder.CHANNEL_NUMBER,
     epgGridProgramsByChannelId: Map<Long, List<EpgProgramEntity>> = emptyMap(),
     epgGridWindowStartMs: Long = 0L,
     epgGridWindowEndMs: Long = 0L,
@@ -104,6 +108,7 @@ fun LiveTvScreen(
     catchupPrograms: List<CatchupProgram> = emptyList(),
     isLoadingCatchup: Boolean = false,
     onSetLiveViewMode: (String) -> Unit = {},
+    onSelectSortOrder: (LiveSortOrder) -> Unit = {},
     onShiftEpgGridTimeline: (Int) -> Unit = {},
     onJumpEpgGridToNow: () -> Unit = {},
     onSearchChange: (String) -> Unit,
@@ -123,6 +128,7 @@ fun LiveTvScreen(
     val selectedCategory = filterState.category
     val isGridMode = liveViewMode.equals("GRID", ignoreCase = true)
     var longPressedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
+    var showSortDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -141,19 +147,22 @@ fun LiveTvScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     color = PeachyColors.TextPrimary
                 )
+                val subtitleParts = buildList {
+                    add("$totalCount channels")
+                    if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) add("Sorted: ${sortOrder.shortLabel}")
+                    if (hiddenCategoryCount > 0) add("$hiddenCategoryCount hidden")
+                }.joinToString(" • ")
                 Text(
-                    text = if (hiddenCategoryCount > 0) {
-                        "$totalCount channels • $hiddenCategoryCount cats hidden"
-                    } else {
-                        "$totalCount channels ready to stream"
-                    },
+                    text = subtitleParts,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = PeachyColors.TextSecondary
+                    color = PeachyColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 FilterChip(
                     selected = isGridMode,
@@ -175,6 +184,16 @@ fun LiveTvScreen(
                     ),
                     modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
                 )
+                IconButton(
+                    onClick = { showSortDialog = true },
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Sort,
+                        contentDescription = "Sort channels",
+                        tint = if (sortOrder != LiveSortOrder.CHANNEL_NUMBER) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                    )
+                }
                 IconButton(
                     onClick = onManageCategories,
                     modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
@@ -377,6 +396,16 @@ fun LiveTvScreen(
                 }
             }
         }
+    }
+
+    if (showSortDialog) {
+        SortOrderDialog(
+            title = "Sort Live Channels",
+            options = LiveSortOrder.entries.map { it to it.label },
+            selected = sortOrder,
+            onSelect = onSelectSortOrder,
+            onDismiss = { showSortDialog = false }
+        )
     }
 
     longPressedChannel?.let { channel ->
