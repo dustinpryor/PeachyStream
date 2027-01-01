@@ -228,7 +228,10 @@ interface ChannelDao {
               AND hc.categoryName = channels.groupTitle
           )
           AND (name LIKE '%' || :query || '%' OR groupTitle LIKE '%' || :query || '%')
-        ORDER BY isFavorite DESC, channelNumber ASC
+        ORDER BY
+          CASE WHEN LOWER(name) LIKE LOWER(:query) || '%' THEN 0 ELSE 1 END,
+          isFavorite DESC,
+          channelNumber ASC
         LIMIT :limit
         """
     )
@@ -237,6 +240,29 @@ interface ChannelDao {
         query: String,
         hideAdult: Boolean,
         limit: Int = 50
+    ): List<ChannelEntity>
+
+    @Query(
+        """
+        SELECT * FROM channels
+        WHERE profileId = :profileId
+          AND (:hideAdult = 0 OR isAdult = 0)
+          AND tvgId IN (:tvgIds)
+          AND NOT EXISTS (
+            SELECT 1 FROM hidden_categories hc
+            WHERE hc.profileId = channels.profileId
+              AND hc.scope = 'LIVE'
+              AND hc.categoryName = channels.groupTitle
+          )
+        ORDER BY isFavorite DESC, channelNumber ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getChannelsByTvgIdsSnapshot(
+        profileId: Long,
+        tvgIds: List<String>,
+        hideAdult: Boolean,
+        limit: Int = 40
     ): List<ChannelEntity>
 
     @Query(
@@ -372,6 +398,24 @@ interface EpgDao {
         windowEndMs: Long
     ): Flow<List<EpgProgramEntity>>
 
+    @Query(
+        """
+        SELECT * FROM epg_programs
+        WHERE profileId = :profileId
+          AND startTimeMs <= :nowMs
+          AND endTimeMs >= :nowMs
+          AND (title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%')
+        ORDER BY startTimeMs ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchCurrentProgramsSnapshot(
+        profileId: Long,
+        query: String,
+        nowMs: Long,
+        limit: Int = 50
+    ): List<EpgProgramEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(programs: List<EpgProgramEntity>)
 
@@ -437,6 +481,38 @@ interface VodDao {
         hideAdult: Boolean,
         limit: Int
     ): Flow<List<VodItemEntity>>
+
+    @Query(
+        """
+        SELECT * FROM vod_items
+        WHERE profileId = :profileId
+          AND vodType = :vodType
+          AND (:hideAdult = 0 OR isAdult = 0)
+          AND (
+            name LIKE '%' || :query || '%'
+            OR genre LIKE '%' || :query || '%'
+            OR categoryName LIKE '%' || :query || '%'
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM hidden_categories hc
+            WHERE hc.profileId = vod_items.profileId
+              AND hc.scope = vod_items.vodType
+              AND hc.categoryName = vod_items.categoryName
+          )
+        ORDER BY
+          CASE WHEN LOWER(name) LIKE LOWER(:query) || '%' THEN 0 ELSE 1 END,
+          isFavorite DESC,
+          name ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchVodSnapshot(
+        profileId: Long,
+        vodType: String,
+        query: String,
+        hideAdult: Boolean,
+        limit: Int = 30
+    ): List<VodItemEntity>
 
     @Query(
         """

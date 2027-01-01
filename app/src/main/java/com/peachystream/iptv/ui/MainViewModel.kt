@@ -21,6 +21,8 @@ import com.peachystream.iptv.data.local.SportsHubPreferences
 import com.peachystream.iptv.data.local.VodItemEntity
 import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.data.remote.VodRichMetadata
+import com.peachystream.iptv.data.search.UniversalSearchEngine
+import com.peachystream.iptv.data.search.UniversalSearchResults
 import com.peachystream.iptv.data.sports.GameStatus
 import com.peachystream.iptv.data.sports.SportGame
 import com.peachystream.iptv.data.sports.SportGameWithChannels
@@ -34,6 +36,9 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +59,7 @@ enum class MainDestination(val label: String) {
     SPORTS("Sports"),
     MOVIES("Movies"),
     SHOWS("Shows"),
+    SEARCH("Search"),
     SETTINGS("Profiles")
 }
 
@@ -522,6 +528,108 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _universalSearchQuery = MutableStateFlow("")
+    val universalSearchQuery: StateFlow<String> = _universalSearchQuery.asStateFlow()
+
+    val universalSearchResults: StateFlow<UniversalSearchResults> = combine(
+        profileAccess,
+        _universalSearchQuery,
+        sportsGamesWithChannels,
+        sportsPreferences
+    ) { access, rawQuery, sportsGames, sPrefs ->
+        Quadruple(access, rawQuery, sportsGames, sPrefs)
+    }.transformLatest { (access, rawQuery, sportsGames, sPrefs) ->
+        val profile = access.profile
+        val cleanQuery = rawQuery.trim()
+        if (profile == null || cleanQuery.length < 2) {
+            emit(UniversalSearchResults(query = rawQuery, isSearching = false))
+            return@transformLatest
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val matchedSports = UniversalSearchEngine.filterSportsGames(
+            games = sportsGames,
+            query = cleanQuery,
+            hiddenLeagues = sPrefs.hiddenLeagues,
+            favoriteLeagues = sPrefs.favoriteLeagues,
+            favoriteTeams = sPrefs.favoriteTeams,
+            nowMs = nowMs
+        )
+
+        emit(
+            UniversalSearchResults(
+                query = rawQuery,
+                isSearching = true,
+                sportsGames = matchedSports
+            )
+        )
+
+        delay(160L)
+
+        val (liveHits, movieHits, showHits) = coroutineScope {
+            val liveDeferred = async {
+                repo.searchLiveChannelsWithEpg(
+                    profileId = profile.id,
+                    query = cleanQuery,
+                    hideAdult = access.hideAdult,
+                    nowMs = nowMs,
+                    limit = 30
+                ).filter { hit ->
+                    access.blockedCategories.isEmpty() ||
+                        hit.channel.groupTitle.lowercase() !in access.blockedCategories
+                }
+            }
+            val moviesDeferred = async {
+                repo.searchVod(
+                    profileId = profile.id,
+                    vodType = VodType.MOVIE,
+                    query = cleanQuery,
+                    hideAdult = access.hideAdult,
+                    limit = 30
+                ).filter { item ->
+                    access.blockedCategories.isEmpty() ||
+                        item.categoryName.lowercase() !in access.blockedCategories
+                }
+            }
+            val showsDeferred = async {
+                repo.searchVod(
+                    profileId = profile.id,
+                    vodType = VodType.SERIES,
+                    query = cleanQuery,
+                    hideAdult = access.hideAdult,
+                    limit = 30
+                ).filter { item ->
+                    access.blockedCategories.isEmpty() ||
+                        item.categoryName.lowercase() !in access.blockedCategories
+                }
+            }
+            Triple(liveDeferred.await(), moviesDeferred.await(), showsDeferred.await())
+        }
+
+        emit(
+            UniversalSearchResults(
+                query = rawQuery,
+                isSearching = false,
+                sportsGames = matchedSports,
+                liveChannels = liveHits,
+                movies = movieHits,
+                shows = showHits
+            )
+        )
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UniversalSearchResults())
+
+    fun updateUniversalSearchQuery(query: String) {
+        _universalSearchQuery.value = query
+    }
+
+    fun clearUniversalSearch() {
+        _universalSearchQuery.value = ""
+    }
+
+    private data class Quadruple<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     private val _selectedSeriesEpisodes = MutableStateFlow<List<SeriesEpisodeEntity>>(emptyList())
     val selectedSeriesEpisodes: StateFlow<List<SeriesEpisodeEntity>> = _selectedSeriesEpisodes.asStateFlow()

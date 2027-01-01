@@ -79,8 +79,19 @@ jobs:
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${APK}" --clobber
+            if [[ -s RELEASE_NOTES.md ]]; then
+              gh release edit "${TAG}" \
+                --title "PeachyStream v${VER} (Build ${CODE})" \
+                --notes-file RELEASE_NOTES.md
+            fi
           else
-            gh release create "${TAG}" "${APK}" \
-              --title "PeachyStream v${VER} (Build ${CODE})" \
-              --generate-notes
+            if [[ -s RELEASE_NOTES.md ]]; then
+              gh release create "${TAG}" "${APK}" \
+                --title "PeachyStream v${VER} (Build ${CODE})" \
+                --notes-file RELEASE_NOTES.md
+            else
+              gh release create "${TAG}" "${APK}" \
+                --title "PeachyStream v${VER} (Build ${CODE})" \
+                --generate-notes
+            fi
           fi

@@ -97,7 +97,7 @@
     }
     const releaseStats = document.getElementById("release-stats");
     if (releaseStats) {
-      releaseStats.textContent = `${info.sizeLabel} • TV Downloader: 3297521 • ${info.dateLabel}`;
+      releaseStats.textContent = `${info.sizeLabel} • TV Downloader: 1972206 • ${info.dateLabel}`;
     }
     const heroSize = document.getElementById("hero-apk-size");
     if (heroSize) {

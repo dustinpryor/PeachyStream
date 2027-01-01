@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -24,8 +25,10 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -70,6 +73,7 @@ import com.peachystream.iptv.ui.screens.LiveTvScreen
 import com.peachystream.iptv.ui.screens.LoginScreen
 import com.peachystream.iptv.ui.screens.ProfilesSettingsScreen
 import com.peachystream.iptv.ui.screens.SportsHubScreen
+import com.peachystream.iptv.ui.screens.UniversalSearchScreen
 import com.peachystream.iptv.ui.screens.VodScreen
 import com.peachystream.iptv.ui.theme.AppThemePreset
 import com.peachystream.iptv.ui.theme.PeachyColors
@@ -112,8 +116,20 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val useRail = isTv || config.screenWidthDp >= 720
 
     var currentDestination by rememberSaveable { mutableStateOf(MainDestination.LIVE_TV) }
+    var previousNonSearchDestination by rememberSaveable { mutableStateOf(MainDestination.LIVE_TV) }
     var manageCategoriesScope by remember { mutableStateOf<CategoryScope?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val navigateTo: (MainDestination) -> Unit = { target ->
+        if (target != MainDestination.SEARCH) {
+            previousNonSearchDestination = target
+        }
+        currentDestination = target
+    }
+
+    BackHandler(enabled = currentDestination == MainDestination.SEARCH) {
+        currentDestination = previousNonSearchDestination
+    }
 
     val isSessionLoaded by viewModel.isSessionLoaded.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
@@ -138,6 +154,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val sportsPreferences by viewModel.sportsPreferences.collectAsState()
     val selectedLeague by viewModel.selectedLeague.collectAsState()
     val isRefreshingSports by viewModel.isRefreshingSports.collectAsState()
+    val universalSearchQuery by viewModel.universalSearchQuery.collectAsState()
+    val universalSearchResults by viewModel.universalSearchResults.collectAsState()
 
     val movies by viewModel.movies.collectAsState()
     val totalMovies by viewModel.totalFilteredMovies.collectAsState()
@@ -234,12 +252,23 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
         }
     }
 
-    val destinations = remember {
+    val bottomDestinations = remember {
         listOf(
             MainDestination.LIVE_TV to Icons.Filled.LiveTv,
             MainDestination.SPORTS to Icons.Filled.EmojiEvents,
             MainDestination.MOVIES to Icons.Filled.Movie,
             MainDestination.SHOWS to Icons.Filled.Tv,
+            MainDestination.SETTINGS to Icons.Filled.Person
+        )
+    }
+
+    val railDestinations = remember {
+        listOf(
+            MainDestination.LIVE_TV to Icons.Filled.LiveTv,
+            MainDestination.SPORTS to Icons.Filled.EmojiEvents,
+            MainDestination.MOVIES to Icons.Filled.Movie,
+            MainDestination.SHOWS to Icons.Filled.Tv,
+            MainDestination.SEARCH to Icons.Filled.Search,
             MainDestination.SETTINGS to Icons.Filled.Person
         )
     }
@@ -367,7 +396,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
                 onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
-                onOpenSettings = { currentDestination = MainDestination.SETTINGS },
+                onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
                 onSearchChange = { viewModel.updateMoviesFilter(query = it) },
                 onCategorySelect = { viewModel.updateMoviesFilter(category = it) },
                 onToggleFavoritesOnly = { viewModel.updateMoviesFilter(favoritesOnly = it) },
@@ -400,7 +429,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onRefresh = { force -> viewModel.syncShowsOnly(force) },
                 onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
                 onClearVodMetadata = { viewModel.clearVodMetadata() },
-                onOpenSettings = { currentDestination = MainDestination.SETTINGS },
+                onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
                 onSearchChange = { viewModel.updateShowsFilter(query = it) },
                 onCategorySelect = { viewModel.updateShowsFilter(category = it) },
                 onToggleFavoritesOnly = { viewModel.updateShowsFilter(favoritesOnly = it) },
@@ -410,6 +439,40 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onPlayMovie = playMovie,
                 onPlayEpisode = playEpisode,
                 onToggleFavorite = { viewModel.toggleVodFavorite(it) },
+                modifier = mod
+            )
+
+            MainDestination.SEARCH -> UniversalSearchScreen(
+                query = universalSearchQuery,
+                results = universalSearchResults,
+                showBackButton = !useRail,
+                sportsChannelSearchResults = sportsSearchResults,
+                selectedSeriesEpisodes = episodes,
+                isLoadingEpisodes = isLoadingEpisodes,
+                selectedVodMetadata = selectedVodMetadata,
+                isLoadingVodMetadata = isLoadingVodMetadata,
+                vodMetadataError = vodMetadataError,
+                hasTmdbApiKey = playerSettings.tmdbApiKey.isNotBlank(),
+                onQueryChange = { viewModel.updateUniversalSearchQuery(it) },
+                onBack = { currentDestination = previousNonSearchDestination },
+                onEnsureSportsLoaded = {
+                    if (sportsGames.isEmpty() && !isRefreshingSports) {
+                        viewModel.refreshSportsFeeds()
+                    }
+                },
+                onWatchChannel = { ch ->
+                    context.startActivity(PlayerActivity.createLiveIntent(context, ch))
+                },
+                onToggleChannelFavorite = { viewModel.toggleChannelFavorite(it) },
+                onSearchSportsPickerChannels = { viewModel.searchSportsPickerChannels(it) },
+                onPinSportsChannel = { key, chId -> viewModel.pinSportsChannel(key, chId) },
+                onLoadEpisodes = { viewModel.loadEpisodesForSeries(it) },
+                onLoadVodMetadata = { viewModel.loadVodMetadata(it) },
+                onClearVodMetadata = { viewModel.clearVodMetadata() },
+                onOpenSettings = { navigateTo(MainDestination.SETTINGS) },
+                onPlayMovie = playMovie,
+                onPlayEpisode = playEpisode,
+                onToggleVodFavorite = { viewModel.toggleVodFavorite(it) },
                 modifier = mod
             )
 
@@ -458,13 +521,28 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     Scaffold(
         containerColor = PeachyColors.ObsidianBg,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        floatingActionButton = {
+            if (!useRail && currentDestination != MainDestination.SEARCH) {
+                FloatingActionButton(
+                    onClick = { navigateTo(MainDestination.SEARCH) },
+                    containerColor = PeachyColors.PeachPrimary,
+                    contentColor = PeachyColors.OnPrimary,
+                    shape = CircleShape
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = "Universal Search"
+                    )
+                }
+            }
+        },
         bottomBar = {
             if (!useRail) {
                 NavigationBar(containerColor = PeachyColors.SurfaceDark) {
-                    destinations.forEach { (dest, icon) ->
+                    bottomDestinations.forEach { (dest, icon) ->
                         NavigationBarItem(
                             selected = currentDestination == dest,
-                            onClick = { currentDestination = dest },
+                            onClick = { navigateTo(dest) },
                             icon = { Icon(icon, contentDescription = dest.label) },
                             label = { Text(dest.label, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
@@ -487,9 +565,9 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                     .padding(innerPadding)
             ) {
                 AdaptiveRail(
-                    destinations = destinations,
+                    destinations = railDestinations,
                     currentDestination = currentDestination,
-                    onSelect = { currentDestination = it }
+                    onSelect = { navigateTo(it) }
                 )
                 contentBody(Modifier.weight(1f))
             }

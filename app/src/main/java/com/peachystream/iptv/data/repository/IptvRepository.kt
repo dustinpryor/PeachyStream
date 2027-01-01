@@ -128,6 +128,59 @@ class IptvRepository(
             channelDao.searchChannelsSnapshot(profileId, query, hideAdult, limit)
         }
 
+    suspend fun searchLiveChannelsWithEpg(
+        profileId: Long,
+        query: String,
+        hideAdult: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+        limit: Int = 30
+    ): List<com.peachystream.iptv.data.search.LiveChannelSearchHit> = withContext(Dispatchers.IO) {
+        val directChannels = channelDao.searchChannelsSnapshot(profileId, query, hideAdult, limit)
+        val matchingPrograms = epgDao.searchCurrentProgramsSnapshot(profileId, query, nowMs, limit = 50)
+
+        val matchedTvgIds = matchingPrograms.map { it.channelTvgId }.filter { it.isNotBlank() }.distinct()
+        val programMatchedChannels = if (matchedTvgIds.isNotEmpty()) {
+            channelDao.getChannelsByTvgIdsSnapshot(profileId, matchedTvgIds, hideAdult, limit)
+        } else {
+            emptyList()
+        }
+
+        val allTvgIds = (directChannels + programMatchedChannels)
+            .map { it.tvgId }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        val programsByTvgId = linkedMapOf<String, EpgProgramEntity>()
+        matchingPrograms.forEach { prog ->
+            programsByTvgId.putIfAbsent(prog.channelTvgId, prog)
+            programsByTvgId.putIfAbsent(prog.channelTvgId.lowercase(), prog)
+        }
+        if (allTvgIds.isNotEmpty()) {
+            epgDao.getProgramsForTvgIds(profileId, allTvgIds, nowMs, nowMs).forEach { prog ->
+                programsByTvgId.putIfAbsent(prog.channelTvgId, prog)
+                programsByTvgId.putIfAbsent(prog.channelTvgId.lowercase(), prog)
+            }
+        }
+
+        com.peachystream.iptv.data.search.UniversalSearchEngine.mergeLiveChannelHits(
+            directChannels = directChannels,
+            programMatchedChannels = programMatchedChannels,
+            currentProgramsByTvgId = programsByTvgId,
+            query = query,
+            limit = limit
+        )
+    }
+
+    suspend fun searchVod(
+        profileId: Long,
+        vodType: VodType,
+        query: String,
+        hideAdult: Boolean,
+        limit: Int = 30
+    ): List<VodItemEntity> = withContext(Dispatchers.IO) {
+        vodDao.searchVodSnapshot(profileId, vodType.name, query, hideAdult, limit)
+    }
+
     fun observeAllVodCategories(profileId: Long, vodType: VodType, hideAdult: Boolean): Flow<List<String>> =
         vodDao.observeAllCategories(profileId, vodType.name, hideAdult)
 

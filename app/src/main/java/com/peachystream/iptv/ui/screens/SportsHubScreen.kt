@@ -111,8 +111,8 @@ fun SportsHubScreen(
     var selectedDayOffset by remember { mutableIntStateOf(0) }
     var pickingForGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
-    // Start scrolled to Yesterday (-1) so Yesterday, Today, and upcoming days are immediately visible
-    val calendarListState = rememberLazyListState(initialFirstVisibleItemIndex = 2)
+    // 5-day strip (-1..+3): start at index 0 so Yesterday, Today, and the next 3 days are immediately visible
+    val calendarListState = rememberLazyListState(initialFirstVisibleItemIndex = 0)
 
     LaunchedEffect(Unit) {
         if (games.isEmpty() && !isRefreshing) {
@@ -211,7 +211,7 @@ fun SportsHubScreen(
                 }.joinToString(" • ")
 
                 Text(
-                    text = customSummary.ifBlank { "Past 3 days & next 7 days • broadcast channels matched" },
+                    text = customSummary.ifBlank { "Yesterday through next 3 days • broadcast channels matched" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = PeachyColors.TextSecondary,
                     maxLines = 1,
@@ -266,7 +266,7 @@ fun SportsHubScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Simple 11-day calendar strip: Past 3 days (-3..-1), Today (0), Next 7 days (+1..+7)
+        // Simple 5-day calendar strip: Yesterday (-1), Today (0), Next 3 days (+1..+3)
         LazyRow(
             state = calendarListState,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1214,7 +1214,7 @@ private fun CustomizeSportsHubDialog(
 }
 
 @Composable
-private fun SportsChannelPickerDialog(
+internal fun SportsChannelPickerDialog(
     gameWithChannels: SportGameWithChannels,
     searchResults: List<ChannelEntity>,
     onSearchChange: (String) -> Unit,

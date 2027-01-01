@@ -8,13 +8,13 @@ import java.util.TimeZone
 
 /**
  * Defines the Sports Hub calendar window:
- * - Past 3 days (-3..-1) for recent games & final scores
+ * - Yesterday (-1) for recent games & final scores
  * - Today (0)
- * - Next 7 days (+1..+7) for upcoming matchups (strictly capped at 1 week ahead)
+ * - Next 3 days (+1..+3) for upcoming matchups
  */
 object SportsDateWindow {
-    const val MIN_DAY_OFFSET = -3
-    const val MAX_DAY_OFFSET = 7
+    const val MIN_DAY_OFFSET = -1
+    const val MAX_DAY_OFFSET = 3
     val ALL_DAY_OFFSETS: List<Int> = (MIN_DAY_OFFSET..MAX_DAY_OFFSET).toList()
 
     fun dayStartMs(

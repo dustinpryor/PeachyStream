@@ -658,7 +658,7 @@ private fun VodPosterCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VodDetailDialog(
+internal fun VodDetailDialog(
     item: VodItemEntity,
     episodes: List<SeriesEpisodeEntity>,
     isLoadingEpisodes: Boolean,
