@@ -138,22 +138,22 @@
                 <path d="M72.5,65 C69.8,71.2 64.5,76.2 58.2,79.5" stroke="#FFC0A3" stroke-width="1.7" stroke-linecap="round" fill="none" opacity="0.45"/>
               </g>
             </svg>
-            <span class="hero-eyebrow">Android Mobile, Tablet &amp; TV • <span data-version-tag>v1.0.9</span></span>
+            <span class="hero-eyebrow">Android Mobile, Tablet &amp; TV • <span data-version-tag>v1.0.11</span></span>
           </div>
 
           <h1>Your IPTV library, finally effortless to watch.</h1>
           <p class="hero-lead">
-            PeachyStream is a fast, native Kotlin &amp; Jetpack Compose IPTV client with a scrollable EPG Grid, provider Catch-Up, automatic Sports Hub channel matching, and TMDB-enriched Movies &amp; Shows.
+            PeachyStream is a fast, native Kotlin &amp; Jetpack Compose IPTV client with Universal Search, a scrollable EPG Grid, provider Catch-Up, a 5-day Sports Hub calendar, TMDB-enriched Movies &amp; Shows, and built-in GitHub Releases updates.
           </p>
 
           <div class="hero-cta-row">
-            <a id="hero-download-btn" class="btn btn-primary" data-apk-download href="https://github.com/dustinpryor/PeachyStream/releases/download/v1.0.9/PeachyStream-v1.0.9.apk">
+            <a id="hero-download-btn" class="btn btn-primary" data-apk-download href="https://github.com/dustinpryor/PeachyStream/releases/download/v1.0.11/PeachyStream-v1.0.11.apk">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span id="hero-download-label">Download v1.0.9 APK</span>
+              <span id="hero-download-label">Download v1.0.11 APK</span>
             </a>
             <a id="hero-github-btn" class="btn btn-secondary" href="https://github.com/dustinpryor/PeachyStream" target="_blank" rel="noopener noreferrer">
               View Source on GitHub
@@ -163,8 +163,8 @@
           <div class="hero-meta">
             <span>Android 7.0+</span>
             <span>Android TV &amp; Fire TV</span>
-            <span>Downloader Code: <strong class="meta-code">1972206</strong></span>
-            <span id="hero-apk-size">4.1 MB</span>
+            <span>Downloader Code: <strong class="meta-code">3798495</strong></span>
+            <span id="hero-apk-size">4.2 MB</span>
           </div>
         </div>
 
@@ -252,6 +252,10 @@
 
               <!-- Panel 2: Sports Hub -->
               <div class="preview-panel" data-preview-panel="sports">
+                <div class="epg-toolbar">
+                  <span>Calendar: Yest &bull; <strong>Today</strong> &bull; Tom &bull; +2d &bull; +3d</span>
+                  <span class="epg-now-tag">5-Day View</span>
+                </div>
                 <div class="sports-list">
                   <div class="sport-card">
                     <div class="sport-head">
@@ -370,7 +374,7 @@
         <div class="section-header">
           <p class="section-kicker">Built for real IPTV playlists</p>
           <h2>Fast on massive libraries, simple from the first tap.</h2>
-          <p>Engineered to stream 100,000+ channel and VOD catalogs without crashing, while keeping your Favorites, Sports, and Catch-Up front and center.</p>
+          <p>Engineered to stream 100,000+ channel and VOD catalogs without crashing, while keeping your Favorites, Search, Sports, and Catch-Up front and center.</p>
         </div>
 
         <div class="feature-grid">
@@ -387,12 +391,12 @@
 
           <article class="feature-item">
             <span class="feature-index">02 / SPORTS HUB</span>
-            <h3>Automatic Game-to-Channel Matching</h3>
-            <p>See live scores, game clocks, and upcoming matchups across NFL, NBA, MLB, NHL, soccer, and UFC paired directly with the channels carrying them.</p>
+            <h3>5-Day Calendar &amp; Channel Matching</h3>
+            <p>Browse yesterday&rsquo;s final scores, today&rsquo;s live games, and the next 3 days of upcoming matchups across NFL, NBA, MLB, NHL, soccer, and UFC paired with the channels carrying them.</p>
             <ul class="feature-points">
+              <li>Simple horizontal day picker with per-day game counts for your chosen sports</li>
               <li>Prioritizes dedicated linear &amp; regional sports networks ahead of generic feeds</li>
-              <li>Follow favorite sports, leagues, and teams grouped by sport and league</li>
-              <li>Pin preferred channels per matchup so future games match immediately</li>
+              <li>Follow favorite leagues &amp; teams and pin preferred channels per matchup</li>
             </ul>
           </article>
 
@@ -408,13 +412,35 @@
           </article>
 
           <article class="feature-item">
-            <span class="feature-index">04 / PLAYER &amp; CONTROL</span>
+            <span class="feature-index">04 / UNIVERSAL SEARCH</span>
+            <h3>Search Everything from One Bar</h3>
+            <p>Find any Live TV channel, currently airing EPG program, Movie, TV Show, or live sports matchup in one unified search screen.</p>
+            <ul class="feature-points">
+              <li>Quick-access Search button on phones and dedicated Search tab on Android TV &amp; tablets</li>
+              <li>Filter results across All, Sports, Live TV, Movies, and Shows with instant counts</li>
+              <li>Watch matched channels directly or open rich Movie &amp; Show details right from results</li>
+            </ul>
+          </article>
+
+          <article class="feature-item">
+            <span class="feature-index">05 / PLAYER &amp; CONTROL</span>
             <h3>Media3 Playback on Phone &amp; Android TV</h3>
             <p>Powered by AndroidX Media3 (ExoPlayer) with adaptive touch and TV D-pad controls, Picture-in-Picture, and multi-profile parental controls.</p>
             <ul class="feature-points">
               <li>Audio &amp; subtitle track switching, aspect ratio modes, and playback speed</li>
               <li>Independent WorkManager background auto-sync schedules for Playlist &amp; EPG</li>
               <li>6 built-in themes defaulting to Peachy Glow, switchable anytime in Settings</li>
+            </ul>
+          </article>
+
+          <article class="feature-item">
+            <span class="feature-index">06 / IN-APP UPDATES</span>
+            <h3>One-Tap GitHub Releases Updater</h3>
+            <p>Stay up to date automatically without manually hunting for APKs &mdash; PeachyStream checks GitHub Releases right inside the app.</p>
+            <ul class="feature-points">
+              <li>Silent update check at launch plus manual check button in Profiles &amp; Settings</li>
+              <li>Shows each release&rsquo;s changelog and live download progress before installing</li>
+              <li>Signed with a persistent release certificate so new versions update right in place</li>
             </ul>
           </article>
         </div>
@@ -433,7 +459,7 @@
           <div class="step-card">
             <span class="step-num">1</span>
             <h3>Download the APK</h3>
-            <p>Grab the latest compact (~4.1 MB) release APK directly from GitHub Releases using the button above.</p>
+            <p>Grab the latest compact (~4.2 MB) release APK directly from GitHub Releases using the button above.</p>
           </div>
           <div class="step-card">
             <span class="step-num">2</span>
@@ -454,13 +480,13 @@
               <p>Open the <strong>Downloader</strong> app on your TV, enter the short code below, and press Go to grab the latest PeachyStream APK.</p>
             </div>
             <div class="downloader-code-box">
-              <span class="downloader-code-value" id="tv-downloader-code">1972206</span>
-              <button type="button" id="copy-downloader-code-btn" class="copy-code-btn" data-copy-code="1972206">Copy Code</button>
+              <span class="downloader-code-value" id="tv-downloader-code">3798495</span>
+              <button type="button" id="copy-downloader-code-btn" class="copy-code-btn" data-copy-code="3798495">Copy Code</button>
             </div>
           </div>
           <div class="tv-adb-row">
             <span>Prefer sideloading via ADB?</span>
-            <code>adb install -r PeachyStream-v1.0.9.apk</code>
+            <code>adb install -r PeachyStream-v1.0.11.apk</code>
           </div>
         </div>
       </div>
@@ -470,21 +496,21 @@
       <div class="container">
         <div class="release-box">
           <div>
-            <span class="release-tag" data-version-tag>v1.0.9</span>
-            <h3 id="release-title">PeachyStream v1.0.9 (Build 10)</h3>
+            <span class="release-tag" data-version-tag>v1.0.11</span>
+            <h3 id="release-title">PeachyStream v1.0.11 (Build 12)</h3>
             <p class="release-summary">
-              Includes Live TV EPG Grid View, automatic Catch-Up replay for Xtream &amp; M3U providers, 4&times; faster Shows syncing with persistent Favorites, and the illustrated animated peach branding.
+              Adds Universal App Search across Live TV (+ EPG), Movies, Shows &amp; Sports, a streamlined 5-day Sports Hub calendar (Yesterday through next 3 days), an in-app GitHub Releases updater with per-build changelogs, and persistent release signing for seamless in-place updates.
             </p>
           </div>
 
           <div class="release-actions">
-            <a id="release-download-btn" class="btn btn-primary" data-apk-download href="https://github.com/dustinpryor/PeachyStream/releases/download/v1.0.9/PeachyStream-v1.0.9.apk">
+            <a id="release-download-btn" class="btn btn-primary" data-apk-download href="https://github.com/dustinpryor/PeachyStream/releases/download/v1.0.11/PeachyStream-v1.0.11.apk">
               Download Latest APK
             </a>
-            <a id="release-notes-btn" class="btn btn-secondary" data-release-link href="https://github.com/dustinpryor/PeachyStream/releases/tag/v1.0.9" target="_blank" rel="noopener noreferrer">
+            <a id="release-notes-btn" class="btn btn-secondary" data-release-link href="https://github.com/dustinpryor/PeachyStream/releases/tag/v1.0.11" target="_blank" rel="noopener noreferrer">
               View Release Notes on GitHub
             </a>
-            <div class="release-stats" id="release-stats">4.1 MB &bull; TV Downloader: 1972206 &bull; Android 7.0+ &amp; TV</div>
+            <div class="release-stats" id="release-stats">4.2 MB &bull; TV Downloader: 3798495 &bull; Android 7.0+ &amp; TV</div>
           </div>
         </div>
       </div>

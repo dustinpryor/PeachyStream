@@ -1,11 +1,11 @@
 (() => {
   const REPO = "dustinpryor/PeachyStream";
   const FALLBACK = {
-    tag: "v1.0.9",
-    title: "PeachyStream v1.0.9 (Build 10)",
-    apkUrl: `https://github.com/${REPO}/releases/download/v1.0.9/PeachyStream-v1.0.9.apk`,
-    releaseUrl: `https://github.com/${REPO}/releases/tag/v1.0.9`,
-    sizeLabel: "4.1 MB",
+    tag: "v1.0.11",
+    title: "PeachyStream v1.0.11 (Build 12)",
+    apkUrl: `https://github.com/${REPO}/releases/download/v1.0.11/PeachyStream-v1.0.11.apk`,
+    releaseUrl: `https://github.com/${REPO}/releases/tag/v1.0.11`,
+    sizeLabel: "4.2 MB",
     dateLabel: "Latest release"
   };
 
@@ -97,7 +97,7 @@
     }
     const releaseStats = document.getElementById("release-stats");
     if (releaseStats) {
-      releaseStats.textContent = `${info.sizeLabel} • TV Downloader: 1972206 • ${info.dateLabel}`;
+      releaseStats.textContent = `${info.sizeLabel} • TV Downloader: 3798495 • ${info.dateLabel}`;
     }
     const heroSize = document.getElementById("hero-apk-size");
     if (heroSize) {
