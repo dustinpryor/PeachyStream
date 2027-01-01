@@ -1,26 +1,20 @@
-## What's New in PeachyStream v1.0.20
+## What's New in PeachyStream v1.0.21
 
-### New Home Page & Configurable Startup Screen
-- **Home Tab on Every Device**: Added a card-and-poster **Home** screen as the default startup page across phones, tablets, and Android TV with scrollable horizontal shelves for:
-  1. **Your Sports** (Today & Tomorrow for followed sports, leagues, and teams, with followed teams pinned first; automatically hidden when no games are scheduled)
-  2. **Recently Watched** (combined Shows & Movies with progress bars)
-  3. **Recently Watched Channels** (up to 10 most recent with live Now/Next EPG progress)
-  4. **Favorite Movies**
-  5. **Favorite Shows**
-- **Choose Your Startup Screen**: Added a **Startup Screen** picker in **Profiles & Settings → App, Live TV & Player Preferences** so you can launch directly into **Home**, **Live TV**, **Sports**, **Movies**, **Shows**, or **Profiles** every time (included in Full Backup Export/Import).
+### Fixed Missing Previous & Future Sports Games
+- **Individual Daily Scoreboard Fetching**: Fixed a bug where ESPN's multi-day `dates=YYYYMMDD-YYYYMMDD` range request returned HTTP 400 and caused leagues like **NBA**, **NHL**, **Premier League**, and **La Liga** to fall back to today's games only. PeachyStream now fetches each day individually (`Yesterday` through `Next 3 Days`) with timezone-safe US Eastern & UTC boundary dates across both the **Sports Hub** and **Home** screen.
+- **Deduplication & Faster Concurrent Loading**: Overlapping events across timezone boundaries are deduplicated (prioritizing `LIVE` over `FINAL` and `UPCOMING`), and OkHttp per-host concurrency was raised so all leagues load together in under a second.
+- **72-Hour Future EPG Matching**: Expanded the Sports Hub EPG matching window from 18 hours to 72 hours so upcoming games on future days match XMLTV guide listings automatically.
 
-### SkipDB Intro, Recap, Credits & Preview Fixes
-- **Fixed Broken Title Lookup (404)**: Switched SkipDB title search from the wrong host (`api.skipdb.tv`) to `skipdb.tv`, added a zero-key public IMDb suggestion fallback, and handled pipe-wrapped provider prefixes (e.g. `|US| Breaking Bad (2008)`) and trailing region tags (e.g. `The Office (US)`).
-- **Fixed Missing Skip Buttons When Durations Differ**: Kept SkipDB segments marked `out-of-range` (unadjusted timestamps returned when an IPTV stream's duration differs slightly from SkipDB's submission), clamped negatively-shifted `0ms` recap starts to `0`, supported open-ended credits (`outro`) when stream duration arrives late, and retried duration-agnostic lookups if duration-qualified lookups return empty.
-- **Fixed Cancelled Lookup During Playback Start**: Stopped `PlayerActivity` from cancelling the in-flight SkipDB request whenever ExoPlayer updated the stream duration, and added a subtle **`OK`** pill badge on the floating skip button for Android TV remote clarity.
+### Subtitles Disabled by Default
+- **Clean Playback Start**: Subtitles and closed captions now start **off** by default for Live TV, Catch-Up, Movies, Shows, and the Live Mini-Preview. You can still enable any available subtitle track anytime from the player's **Subtitles / Closed Captions** menu.
 
-### Android TV Remote & Layout Refinements
-- **Live EPG Back-Button Hierarchy**: Pressing **Back** while scrolling channels or programs in the Live TV guide now moves focus cleanly back to the **Categories sidebar** (highlighting your active category), and pressing **Back** again moves focus to the **Main Menu rail** on the left instead of exiting the app immediately.
-- **Deliberate Press-and-Hold & No Auto-Selecting First Option**: Increased the Android TV Select/OK hold duration to **850 ms** (removing premature OS long-press triggers) and guarded quick-action popup menus against held-key repeats and release events so you can calmly browse and pick an option instead of automatically triggering Favorite.
-- **2-Column Sports Hub Grid on TV**: Sports Hub now displays **2 games per row** on Android TV to make better use of widescreen displays.
+### Reorganized Multi-Page Settings & Menu Rename
+- **Renamed to Settings**: The **Profiles** menu tab has been renamed to **Settings** with a clean gear icon across phones, tablets, and Android TV.
+- **5 Focused Settings Pages**: Split the long settings screen into five clean categories — **Playlists & Sync**, **Appearance & Startup**, **Playback & SkipDB**, **Categories, Metadata & Lock**, and **Backup & Updates** — featuring a two-pane sidebar layout on TVs/tablets and a hub-with-subpages layout on phones.
+- **TV Remote & Focus Polish**: Added proper Back button stepping (detail pane → category list → main menu rail) and full-row remote-focusable toggle rows throughout Settings.
 
 ---
 
 ### Install / Update
-- **In-App Updater**: Open **Profiles & Settings → App Updates** (or tap the update prompt on launch) to download and install directly over v1.0.11+ with the permanent release signature.
-- **Android TV / Fire TV**: Install via permanent Downloader code **`4119288`** (always downloads the latest build automatically), or grab `PeachyStream-latest.apk` / `PeachyStream-v1.0.20.apk` from Assets below.
+- **In-App Updater**: Open **Settings → Backup & Updates** (or tap the update prompt on launch) to download and install directly over v1.0.11+ with the permanent release signature.
+- **Android TV / Fire TV**: Install via permanent Downloader code **`4119288`** (always downloads the latest build automatically), or grab `PeachyStream-latest.apk` / `PeachyStream-v1.0.21.apk` from Assets below.

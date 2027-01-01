@@ -7,7 +7,12 @@ import com.peachystream.iptv.data.sports.SportsDateWindow
 import com.peachystream.iptv.data.sports.SportsFeedClient
 import com.peachystream.iptv.data.sports.SportsHubOrganizer
 import com.peachystream.iptv.data.sports.SportsLeague
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
 import java.util.TimeZone
+import java.util.concurrent.CopyOnWriteArrayList
 
 class SportsCalendarTest {
 
@@ -180,5 +186,91 @@ class SportsCalendarTest {
             client.formatLocalGameTime(utcTime(2027, Calendar.JANUARY, 1, 20, 0), nowMs, utc)
                 .startsWith("Tomorrow •")
         )
+    }
+
+    @Test
+    fun espnSingleDateParamsCoversWindowAcrossTimezonesAndYearRollover() {
+        val nowMs = utcTime(2026, Calendar.DECEMBER, 31, 15, 0)
+
+        // UTC across Dec 31 -> Jan 1 (includes 20261229 because 2026-12-30T00:00Z is 2026-12-29 19:00 EST)
+        val utcDates = SportsDateWindow.espnSingleDateParams(nowMs, utc)
+        assertEquals(listOf("20261229", "20261230", "20261231", "20270101", "20270102", "20270103"), utcDates)
+        assertTrue(utcDates.all { !it.contains("-") && it.length == 8 })
+
+        // America/Los_Angeles (UTC-8): Dec 31 07:00 PST; window ends Jan 3 23:59:59 PST = Jan 4 07:59 UTC
+        val laTz = TimeZone.getTimeZone("America/Los_Angeles")
+        val laDates = SportsDateWindow.espnSingleDateParams(nowMs, laTz)
+        assertEquals(laDates.distinct().sorted(), laDates)
+        assertTrue(laDates.containsAll(listOf("20261230", "20261231", "20270101", "20270102", "20270103", "20270104")))
+        assertTrue(laDates.all { !it.contains("-") })
+
+        // Asia/Tokyo (UTC+9): Jan 1 00:00 JST; window starts Dec 31 00:00 JST = Dec 30 15:00 UTC / 10:00 EST
+        val tokyoTz = TimeZone.getTimeZone("Asia/Tokyo")
+        val tokyoDates = SportsDateWindow.espnSingleDateParams(nowMs, tokyoTz)
+        assertEquals(tokyoDates.distinct().sorted(), tokyoDates)
+        assertTrue(tokyoDates.containsAll(listOf("20261230", "20261231", "20270101", "20270102", "20270103", "20270104")))
+        assertTrue(tokyoDates.all { !it.contains("-") })
+    }
+
+    @Test
+    fun fetchLeagueScoreboardQueriesSingleDaysMergesAndDeduplicates() = runBlocking {
+        val nowMs = utcTime(2026, Calendar.DECEMBER, 31, 15, 0)
+        val requestedDates = CopyOnWriteArrayList<String>()
+
+        fun eventJson(id: String, dateIso: String, state: String, away: String, home: String): String = """
+            {
+              "id": "$id",
+              "name": "$away at $home",
+              "date": "$dateIso",
+              "competitions": [{
+                "competitors": [
+                  { "homeAway": "away", "score": "101", "team": { "shortDisplayName": "$away", "abbreviation": "${away.take(3).uppercase()}" } },
+                  { "homeAway": "home", "score": "99", "team": { "shortDisplayName": "$home", "abbreviation": "${home.take(3).uppercase()}" } }
+                ],
+                "status": { "type": { "state": "$state", "shortDetail": "Q3 5:12" } }
+              }]
+            }
+        """.trimIndent()
+
+        val responsesByDate = mapOf(
+            "20261230" to """{"events":[${eventJson("100", "2026-12-29T23:00:00Z", "post", "Nets", "Knicks")},${eventJson("101", "2026-12-30T20:00:00Z", "post", "Bulls", "Heat")},${eventJson("102", "2026-12-31T01:00:00Z", "pre", "Suns", "Lakers")}]}""",
+            "20261231" to """{"events":[${eventJson("102", "2026-12-31T01:00:00Z", "in", "Suns", "Lakers")},${eventJson("103", "2026-12-31T20:00:00Z", "pre", "Celtics", "Bucks")}]}""",
+            "20270101" to """{"events":[${eventJson("104", "2027-01-01T19:00:00Z", "pre", "Warriors", "Nuggets")}]}""",
+            "20270102" to """{"events":[${eventJson("105", "2027-01-02T20:00:00Z", "pre", "Spurs", "Mavs")}]}""",
+            "20270103" to """{"events":[${eventJson("106", "2027-01-03T21:00:00Z", "pre", "Clippers", "Kings")},${eventJson("107", "2027-01-04T02:00:00Z", "pre", "Hawks", "Magic")}]}"""
+        )
+
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val datesParam = req.url.queryParameter("dates").orEmpty()
+                requestedDates.add(datesParam)
+                assertFalse("Range query should never be used: $datesParam", datesParam.contains("-"))
+                val body = responsesByDate[datesParam] ?: """{"events":[]}"""
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val feedClient = SportsFeedClient(mockClient)
+        val result = feedClient.fetchLeagueScoreboard(SportsLeague.NBA, nowMs, utc)
+
+        assertEquals(
+            setOf("20261229", "20261230", "20261231", "20270101", "20270102", "20270103"),
+            requestedDates.toSet()
+        )
+        // Out-of-window IDs 100 (Dec 29) and 107 (Jan 4) must be excluded; all 5 window days included
+        assertEquals(
+            setOf("NBA_101", "NBA_102", "NBA_103", "NBA_104", "NBA_105", "NBA_106"),
+            result.map { it.id }.toSet()
+        )
+        assertEquals(6, result.size)
+        // Duplicate event 102 must prefer LIVE over UPCOMING
+        assertEquals(GameStatus.LIVE, result.first { it.id == "NBA_102" }.status)
     }
 }

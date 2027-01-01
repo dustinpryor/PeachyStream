@@ -72,6 +72,7 @@ class HomeFeedOrganizerTest {
         assertEquals(MainDestination.MOVIES, MainDestination.fromStartupKey("MOVIES"))
         assertEquals(MainDestination.SHOWS, MainDestination.fromStartupKey("SHOWS"))
         assertEquals(MainDestination.SETTINGS, MainDestination.fromStartupKey("SETTINGS"))
+        assertEquals("Settings", MainDestination.SETTINGS.label)
     }
 
     @Test

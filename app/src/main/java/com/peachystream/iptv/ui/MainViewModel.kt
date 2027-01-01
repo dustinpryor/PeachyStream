@@ -76,7 +76,7 @@ enum class MainDestination(val label: String) {
     MOVIES("Movies"),
     SHOWS("Shows"),
     SEARCH("Search"),
-    SETTINGS("Profiles");
+    SETTINGS("Settings");
 
     companion object {
         val startupChoices: List<MainDestination> = listOf(HOME, LIVE_TV, SPORTS, MOVIES, SHOWS, SETTINGS)
@@ -649,7 +649,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 pinnedChannelIds = pins.map { it.channelId },
                 hideAdult = access.hideAdult,
                 windowStartMs = now - 2L * 3600_000L,
-                windowEndMs = now + 18L * 3600_000L
+                windowEndMs = now + 72L * 3600_000L
             )
             val filteredChannels = if (access.blockedCategories.isEmpty()) {
                 candidateChannels

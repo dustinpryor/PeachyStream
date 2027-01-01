@@ -28,7 +28,7 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Interactive preview theme presets (mirrors all 6 PeachyStream in-app themes) */
+/* Interactive preview theme presets (mirrors all 14 PeachyStream in-app themes) */
 .preview-shell[data-theme="peachy-glow"] {
   --p-bg: #140d0b;
   --p-surface: #201511;
@@ -51,15 +51,15 @@
   --p-line: rgba(36, 22, 16, 0.11);
 }
 
-.preview-shell[data-theme="sunset-coral"] {
-  --p-bg: #160c0e;
-  --p-surface: #231317;
-  --p-elevated: #311a20;
-  --p-ink: #faf0f2;
-  --p-muted: #b7969d;
-  --p-accent: #ff6b7a;
-  --p-on-accent: #1c080b;
-  --p-line: rgba(255, 214, 220, 0.11);
+.preview-shell[data-theme="midnight-peach"] {
+  --p-bg: #0e0d12;
+  --p-surface: #17151f;
+  --p-elevated: #211e2c;
+  --p-ink: #f7f4f9;
+  --p-muted: #a9a2b8;
+  --p-accent: #ff8e6e;
+  --p-on-accent: #1a0e0a;
+  --p-line: rgba(247, 244, 249, 0.11);
 }
 
 .preview-shell[data-theme="ocean-pulse"] {
@@ -84,6 +84,28 @@
   --p-line: rgba(210, 255, 232, 0.11);
 }
 
+.preview-shell[data-theme="royal-berry"] {
+  --p-bg: #160e1f;
+  --p-surface: #221730;
+  --p-elevated: #302142;
+  --p-ink: #faf5ff;
+  --p-muted: #c1aed6;
+  --p-accent: #c08cff;
+  --p-on-accent: #1e0d33;
+  --p-line: rgba(229, 204, 255, 0.12);
+}
+
+.preview-shell[data-theme="sunset-coral"] {
+  --p-bg: #160c0e;
+  --p-surface: #231317;
+  --p-elevated: #311a20;
+  --p-ink: #faf0f2;
+  --p-muted: #b7969d;
+  --p-accent: #ff6b7a;
+  --p-on-accent: #1c080b;
+  --p-line: rgba(255, 214, 220, 0.11);
+}
+
 .preview-shell[data-theme="warm-slate"] {
   --p-bg: #131416;
   --p-surface: #1d1f23;
@@ -93,6 +115,72 @@
   --p-accent: #f3b562;
   --p-on-accent: #1a1207;
   --p-line: rgba(242, 243, 245, 0.1);
+}
+
+.preview-shell[data-theme="true-amoled"] {
+  --p-bg: #000000;
+  --p-surface: #0d0d0f;
+  --p-elevated: #17171b;
+  --p-ink: #ffffff;
+  --p-muted: #a1a1aa;
+  --p-accent: #ff8a5b;
+  --p-on-accent: #1a0b05;
+  --p-line: rgba(255, 255, 255, 0.12);
+}
+
+.preview-shell[data-theme="crimson-cinema"] {
+  --p-bg: #14090b;
+  --p-surface: #210e12;
+  --p-elevated: #30151b;
+  --p-ink: #fff3f4;
+  --p-muted: #cfa5aa;
+  --p-accent: #ff4d5a;
+  --p-on-accent: #1f0608;
+  --p-line: rgba(255, 188, 194, 0.12);
+}
+
+.preview-shell[data-theme="neon-arcade"] {
+  --p-bg: #0c0b1d;
+  --p-surface: #151430;
+  --p-elevated: #201e45;
+  --p-ink: #f6f5ff;
+  --p-muted: #a9a5d6;
+  --p-accent: #ff4fa8;
+  --p-on-accent: #1e0513;
+  --p-line: rgba(255, 184, 220, 0.14);
+}
+
+.preview-shell[data-theme="mango-tropic"] {
+  --p-bg: #191208;
+  --p-surface: #261c0d;
+  --p-elevated: #362813;
+  --p-ink: #fffbf0;
+  --p-muted: #d6c29c;
+  --p-accent: #ffb703;
+  --p-on-accent: #241600;
+  --p-line: rgba(255, 229, 153, 0.13);
+}
+
+.preview-shell[data-theme="sakura-light"] {
+  --p-bg: #fff4f7;
+  --p-surface: #ffe6ee;
+  --p-elevated: #ffd6e3;
+  --p-ink: #2b101a;
+  --p-muted: #7d455a;
+  --p-accent: #d93870;
+  --p-on-accent: #fff8fa;
+  --p-line: rgba(43, 16, 26, 0.12);
+}
+
+.preview-shell[data-theme="matcha-cream"] {
+  --p-bg: #f3f8f2;
+  --p-surface: #e4efe2;
+  --p-elevated: #d4e5d1;
+  --p-ink: #13261b;
+  --p-muted: #4c6b57;
+  --p-accent: #2b8257;
+  --p-on-accent: #f5fbf7;
+  --p-line: rgba(19, 38, 27, 0.12);
 }
 
 *,
@@ -439,6 +527,202 @@ img {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* Interactive Home Hub Preview Panel */
+.home-preview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.home-shelf-title {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--p-muted);
+}
+
+.home-shelf-meta {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--p-accent);
+  font-weight: 600;
+}
+
+.home-sports-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.home-sport-mini {
+  background: var(--p-surface);
+  border: 1px solid var(--p-line);
+  border-radius: 11px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.home-sport-mini.is-fav {
+  border-color: var(--p-accent);
+  background: var(--p-elevated);
+}
+
+.home-sport-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: var(--p-muted);
+}
+
+.home-sport-badge {
+  color: var(--p-accent);
+  font-weight: 700;
+}
+
+.home-sport-badge--live {
+  color: var(--live);
+}
+
+.home-sport-mini strong {
+  font-size: 0.79rem;
+  color: var(--p-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-sport-mini small {
+  font-size: 0.68rem;
+  color: var(--p-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-poster-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.home-poster-card {
+  background: var(--p-surface);
+  border: 1px solid var(--p-line);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.home-poster-thumb {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: var(--p-elevated);
+  overflow: hidden;
+}
+
+.home-poster-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.home-poster-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.52);
+}
+
+.home-poster-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--p-accent);
+}
+
+.home-poster-meta {
+  padding: 6px 8px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.home-poster-meta strong {
+  font-size: 0.72rem;
+  color: var(--p-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-poster-meta small {
+  font-size: 0.63rem;
+  color: var(--p-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-channel-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.home-ch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--p-surface);
+  border: 1px solid var(--p-line);
+  color: var(--p-ink);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.home-ch-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--live);
+}
+
+.home-startup-note {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--p-muted);
+  margin-top: 10px;
+}
+
+.home-startup-note code {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--p-accent);
 }
 
 /* Interactive Cinema Player Demo Panel */
@@ -1813,6 +2097,29 @@ img {
   .preview-body {
     padding: 11px;
     min-height: 0;
+  }
+
+  /* Compact Home Hub preview on phones */
+  .home-preview-stack {
+    gap: 9px;
+  }
+
+  .home-sports-strip {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .home-poster-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .home-poster-row > :last-child {
+    display: none;
+  }
+
+  .home-startup-note {
+    font-size: 0.67rem;
   }
 
   /* Compact Cinema Player demo on phones */

@@ -84,6 +84,38 @@ object SportsDateWindow {
         val endDate = fmt.format(java.util.Date(dayStartMs(MAX_DAY_OFFSET + 1, nowMs, timeZone)))
         return "$startDate-$endDate"
     }
+
+    /**
+     * Builds the deduplicated, sorted list of single-day `YYYYMMDD` query values needed to cover
+     * [MIN_DAY_OFFSET]..[MAX_DAY_OFFSET] in the user's [timeZone], including boundary dates in
+     * `America/New_York` (ESPN US scoreboard day) and `UTC` so no games are missed across timezones.
+     */
+    fun espnSingleDateParams(
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): List<String> {
+        val localFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { this.timeZone = timeZone }
+        val etFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply {
+            this.timeZone = TimeZone.getTimeZone("America/New_York")
+        }
+        val utcFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply {
+            this.timeZone = TimeZone.getTimeZone("UTC")
+        }
+
+        val dates = linkedSetOf<String>()
+        for (offset in MIN_DAY_OFFSET..MAX_DAY_OFFSET) {
+            dates.add(localFmt.format(java.util.Date(dayStartMs(offset, nowMs, timeZone))))
+        }
+
+        val windowStart = java.util.Date(dayStartMs(MIN_DAY_OFFSET, nowMs, timeZone))
+        val windowEndInclusive = java.util.Date(dayStartMs(MAX_DAY_OFFSET + 1, nowMs, timeZone) - 1L)
+        dates.add(etFmt.format(windowStart))
+        dates.add(etFmt.format(windowEndInclusive))
+        dates.add(utcFmt.format(windowStart))
+        dates.add(utcFmt.format(windowEndInclusive))
+
+        return dates.sorted()
+    }
 }
 
 enum class SportsLeague(

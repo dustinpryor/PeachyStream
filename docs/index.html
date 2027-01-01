@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PeachyStream — Native Android &amp; Android TV IPTV Player</title>
-  <meta name="description" content="PeachyStream is a fast, native Kotlin &amp; Jetpack Compose IPTV app for Android phones, tablets, and Android TV with FFmpeg Dolby/DTS audio, SkipDB intro &amp; credits skipping, Auto-Play Next Episode, continuous PiP, EPG Grid, Catch-Up, Sports Hub, and 1-file Backup &amp; Restore." />
+  <meta name="description" content="PeachyStream is a fast, native Kotlin &amp; Jetpack Compose IPTV app for Android phones, tablets, and Android TV with a personalized Home hub, Live TV mini-preview, EPG Grid, multi-day Sports Hub, FFmpeg Dolby/DTS audio, SkipDB intro &amp; credits skipping, 14 themes, and reorganized 5-page Settings." />
   <meta property="og:title" content="PeachyStream — Native Android &amp; Android TV IPTV Player" />
-  <meta property="og:description" content="Bundled FFmpeg Dolby/DTS audio, Live TV English audio discovery, SkipDB intro &amp; credits skipping, Auto-Play Next Episode, continuous PiP, Universal Search, Sports Hub, and Full App Backup." />
+  <meta property="og:description" content="Personalized Home hub, Live TV mini-preview &amp; TV remote overhaul, multi-day Sports Hub, Related Titles &amp; clickable cast, FFmpeg Dolby/DTS audio, SkipDB, 14 themes, and 5-page Settings." />
   <meta property="og:type" content="website" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -139,12 +139,12 @@
                 <path d="M72.5,65 C69.8,71.2 64.5,76.2 58.2,79.5" stroke="#FFC0A3" stroke-width="1.7" stroke-linecap="round" fill="none" opacity="0.45"/>
               </g>
             </svg>
-            <span class="hero-eyebrow">Android Mobile, Tablet &amp; TV &bull; <span data-version-tag>v1.0.14</span></span>
+            <span class="hero-eyebrow">Android Mobile, Tablet &amp; TV &bull; <span data-version-tag>v1.0.21</span></span>
           </div>
 
           <h1>Cinema-grade IPTV, built for the way you actually watch.</h1>
           <p class="hero-lead">
-            A fast, native Kotlin &amp; Jetpack Compose IPTV client with bundled FFmpeg Dolby/DTS audio, automatic SkipDB intro &amp; credits skipping, Auto-Play Next Episode, continuous PiP, EPG Grid + Catch-Up, Sports Hub, and 1-file Backup &amp; Restore.
+            A fast, native Kotlin &amp; Jetpack Compose IPTV client featuring a personalized Home hub, TV-first EPG Grid &amp; live mini-preview, multi-day Sports Hub, FFmpeg Dolby/DTS audio, SkipDB skipping, 14 themes, and clean 5-page Settings.
           </p>
 
           <div class="hero-cta-row">
@@ -154,7 +154,7 @@
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span id="hero-download-label">Download v1.0.14 APK</span>
+              <span id="hero-download-label">Download v1.0.21 APK</span>
             </a>
             <a id="hero-github-btn" class="btn btn-secondary" href="https://github.com/dustinpryor/PeachyStream" target="_blank" rel="noopener noreferrer">
               View Source on GitHub
@@ -165,7 +165,7 @@
             <span>Android 7.0+</span>
             <span>Android TV &amp; Fire TV</span>
             <span>Downloader: <strong class="meta-code">4119288</strong></span>
-            <span id="hero-apk-size">9.9 MB</span>
+            <span id="hero-apk-size">10.0 MB</span>
           </div>
         </div>
 
@@ -174,7 +174,8 @@
           <div class="preview-shell" id="app-preview-shell" data-theme="peachy-glow">
             <div class="preview-topbar">
               <div class="preview-tabs" role="tablist" aria-label="Interactive App Preview Screens">
-                <button type="button" id="tab-player" class="preview-tab is-active" role="tab" aria-selected="true" data-preview-tab="player">Smart Player</button>
+                <button type="button" id="tab-home" class="preview-tab is-active" role="tab" aria-selected="true" data-preview-tab="home">Home</button>
+                <button type="button" id="tab-player" class="preview-tab" role="tab" aria-selected="false" data-preview-tab="player">Smart Player</button>
                 <button type="button" id="tab-epg" class="preview-tab" role="tab" aria-selected="false" data-preview-tab="epg">EPG Grid</button>
                 <button type="button" id="tab-sports" class="preview-tab" role="tab" aria-selected="false" data-preview-tab="sports">Sports Hub</button>
                 <button type="button" id="tab-vod" class="preview-tab" role="tab" aria-selected="false" data-preview-tab="vod">Movies &amp; Shows</button>
@@ -184,8 +185,94 @@
             </div>
 
             <div class="preview-body">
-              <!-- Panel 1: Interactive Cinema Player Demo -->
-              <div class="preview-panel is-active" data-preview-panel="player">
+              <!-- Panel 1: Personalized Home Hub Preview -->
+              <div class="preview-panel is-active" data-preview-panel="home">
+                <div class="home-preview-stack">
+                  <div>
+                    <div class="home-shelf-head">
+                      <p class="home-shelf-title">Your Sports &bull; Today &amp; Tomorrow</p>
+                      <span class="home-shelf-meta">Followed Teams First</span>
+                    </div>
+                    <div class="home-sports-strip">
+                      <div class="home-sport-mini is-fav">
+                        <div class="home-sport-top">
+                          <span>NBA &bull; Followed Team</span>
+                          <span class="home-sport-badge home-sport-badge--live">LIVE Q3</span>
+                        </div>
+                        <strong>Lakers vs. Nuggets (84&ndash;79)</strong>
+                        <small>Spectrum SportsNet HD &bull; NBA League Pass</small>
+                      </div>
+                      <div class="home-sport-mini">
+                        <div class="home-sport-top">
+                          <span>NBA &bull; Tomorrow</span>
+                          <span class="home-sport-badge">7:30 PM</span>
+                        </div>
+                        <strong>Celtics vs. Knicks</strong>
+                        <small>ESPN HD &bull; MSG Network</small>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="home-shelf-head">
+                      <p class="home-shelf-title">Recently Watched &bull; Movies &amp; Shows</p>
+                      <span class="home-shelf-meta">Resume / Start Over</span>
+                    </div>
+                    <div class="home-poster-row">
+                      <div class="home-poster-card">
+                        <div class="home-poster-thumb">
+                          <img src="./assets/poster-noir.jpg" alt="Severance show poster" />
+                          <div class="home-poster-bar"><span style="width: 62%"></span></div>
+                        </div>
+                        <div class="home-poster-meta">
+                          <strong>Severance</strong>
+                          <small>S02E04 &bull; 28:14 left</small>
+                        </div>
+                      </div>
+                      <div class="home-poster-card">
+                        <div class="home-poster-thumb">
+                          <img src="./assets/poster-dune.jpg" alt="Dune Part Two poster" />
+                          <div class="home-poster-bar"><span style="width: 44%"></span></div>
+                        </div>
+                        <div class="home-poster-meta">
+                          <strong>Dune: Part Two</strong>
+                          <small>Movie &bull; 1:12:05</small>
+                        </div>
+                      </div>
+                      <div class="home-poster-card">
+                        <div class="home-poster-thumb">
+                          <img src="./assets/poster-coast.jpg" alt="Coastal Watch show poster" />
+                          <div class="home-poster-bar"><span style="width: 81%"></span></div>
+                        </div>
+                        <div class="home-poster-meta">
+                          <strong>Coastal Watch</strong>
+                          <small>S01E06 &bull; 41:09</small>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="home-shelf-head">
+                      <p class="home-shelf-title">Recently Watched Channels</p>
+                      <span class="home-shelf-meta">Last 10 Max</span>
+                    </div>
+                    <div class="home-channel-chips">
+                      <span class="home-ch-chip"><span class="home-ch-dot"></span>ESPN HD</span>
+                      <span class="home-ch-chip"><span class="home-ch-dot"></span>Spectrum SN</span>
+                      <span class="home-ch-chip"><span class="home-ch-dot"></span>ABC Local</span>
+                      <span class="home-ch-chip"><span class="home-ch-dot"></span>TNT HD</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="home-startup-note">
+                  <span>Default startup hub &bull; Change anytime in <code>Settings &rarr; Appearance &amp; Startup</code></span>
+                  <span>+ Favorite Movies &amp; Shows shelves below</span>
+                </div>
+              </div>
+
+              <!-- Panel 2: Interactive Cinema Player Demo -->
+              <div class="preview-panel" data-preview-panel="player">
                 <div class="player-demo-wrap" id="player-demo-wrap">
                   <div class="player-pip-desktop">
                     <strong>Picture-in-Picture Active</strong>
@@ -412,7 +499,7 @@
           </div>
 
           <div class="theme-bar">
-            <span class="theme-bar-label">Try all 6 in-app themes:</span>
+            <span class="theme-bar-label">Try all 14 in-app themes:</span>
             <div class="theme-swatches" role="group" aria-label="Theme preview">
               <button type="button" class="swatch-btn is-active" data-theme-pick="peachy-glow" aria-pressed="true">
                 <span class="swatch-dot" style="background: #ff9468"></span>Peachy Glow
@@ -420,8 +507,8 @@
               <button type="button" class="swatch-btn" data-theme-pick="peachy-cream" aria-pressed="false">
                 <span class="swatch-dot" style="background: #f5d8c8"></span>Peachy Cream
               </button>
-              <button type="button" class="swatch-btn" data-theme-pick="sunset-coral" aria-pressed="false">
-                <span class="swatch-dot" style="background: #ff6b7a"></span>Sunset Coral
+              <button type="button" class="swatch-btn" data-theme-pick="midnight-peach" aria-pressed="false">
+                <span class="swatch-dot" style="background: #ff8e6e"></span>Midnight Peach
               </button>
               <button type="button" class="swatch-btn" data-theme-pick="ocean-pulse" aria-pressed="false">
                 <span class="swatch-dot" style="background: #45b7e8"></span>Ocean Pulse
@@ -429,8 +516,32 @@
               <button type="button" class="swatch-btn" data-theme-pick="emerald-night" aria-pressed="false">
                 <span class="swatch-dot" style="background: #4ad295"></span>Emerald Night
               </button>
+              <button type="button" class="swatch-btn" data-theme-pick="royal-berry" aria-pressed="false">
+                <span class="swatch-dot" style="background: #c08cff"></span>Royal Berry
+              </button>
+              <button type="button" class="swatch-btn" data-theme-pick="sunset-coral" aria-pressed="false">
+                <span class="swatch-dot" style="background: #ff6b7a"></span>Sunset Coral
+              </button>
               <button type="button" class="swatch-btn" data-theme-pick="warm-slate" aria-pressed="false">
                 <span class="swatch-dot" style="background: #f3b562"></span>Warm Slate
+              </button>
+              <button type="button" class="swatch-btn" data-theme-pick="true-amoled" aria-pressed="false">
+                <span class="swatch-dot" style="background: #ff8a5b"></span>True AMOLED
+              </button>
+              <button type="button" class="swatch-btn" data-theme-pick="crimson-cinema" aria-pressed="false">
+                <span class="swatch-dot" style="background: #ff4d5a"></span>Crimson Cinema
+              </button>
+              <button type="button" class="swatch-btn" data-theme-pick="neon-arcade" aria-pressed="false">
+                <span class="swatch-dot" style="background: #ff4fa8"></span>Neon Arcade
+              </button>
+              <button type="button" class="swatch-btn" data-theme-pick="mango-tropic" aria-pressed="false">
+                <span class="swatch-dot" style="background: #ffb703"></span>Mango Tropic
+              </button>
+              <button type="button" class="swatch-btn" data-theme-pick="sakura-light" aria-pressed="false">
+                <span class="swatch-dot" style="background: #d93870"></span>Sakura Light
+              </button>
+              <button type="button" class="swatch-btn" data-theme-pick="matcha-cream" aria-pressed="false">
+                <span class="swatch-dot" style="background: #2b8257"></span>Matcha Cream
               </button>
             </div>
           </div>
@@ -442,45 +553,45 @@
     <section class="section" id="highlights">
       <div class="container">
         <div class="section-header reveal">
-          <p class="section-kicker">What&rsquo;s New in v1.0.12 &ndash; v1.0.14</p>
-          <h2>Built like a flagship streaming app, not a barebones player.</h2>
-          <p>Recent updates packed PeachyStream with studio-grade audio decoding, zero-friction binge controls, and effortless multi-device portability.</p>
+          <p class="section-kicker">What&rsquo;s New in v1.0.15 &ndash; v1.0.21</p>
+          <h2>Built like a flagship streaming app on phone, tablet &amp; TV.</h2>
+          <p>Major recent releases introduced a personalized Home hub, a TV-remote-first Live EPG overhaul, fixed multi-day sports schedules, and a clean 5-page Settings layout.</p>
         </div>
 
         <div class="spotlight-grid">
           <article class="spotlight-card reveal">
-            <span class="spotlight-kicker">FFmpeg + MPEG-TS Audio Engine</span>
-            <h3>English audio that plays on every device, every channel.</h3>
-            <p>Bundled Media3 FFmpeg software decoding handles Dolby Digital, Dolby Digital+, Atmos, DTS, and TrueHD directly in-app&mdash;while chunked HLS &amp; MPEG-TS discovery surfaces hidden English tracks over Spanish/SAP and Audio Description.</p>
+            <span class="spotlight-kicker">New Home Hub &amp; Startup Picker</span>
+            <h3>Your live games, continue watching &amp; favorites in one place.</h3>
+            <p>PeachyStream now launches straight to a scrollable <strong>Home</strong> tab with today &amp; tomorrow&rsquo;s games (followed teams first), combined Recently Watched movies &amp; shows, last 10 channels, and favorite shelves&mdash;plus a startup screen picker in Settings.</p>
             <div class="spotlight-specs">
-              <span class="spec-tag">AC-3 / E-AC-3</span>
-              <span class="spec-tag">DTS / TrueHD</span>
-              <span class="spec-tag">Auto-English</span>
-              <span class="spec-tag">Live SAP Fix</span>
+              <span class="spec-tag">Home Tab</span>
+              <span class="spec-tag">Startup Picker</span>
+              <span class="spec-tag">Fast Sync</span>
+              <span class="spec-tag">14 Themes</span>
             </div>
           </article>
 
           <article class="spotlight-card reveal">
-            <span class="spotlight-kicker">SkipDB + Auto-Next + Continuous PiP</span>
-            <h3>Binge shows effortlessly&mdash;never miss a beat.</h3>
-            <p>Skip intros, recaps, and credits with open SkipDB.tv timestamps (no API key needed), auto-play the next episode on completion or credits skip, resume where you left off with 1-tap Start Over, and keep playback rolling seamlessly in Picture-in-Picture.</p>
+            <span class="spotlight-kicker">TV Remote &amp; 5-Page Settings Overhaul</span>
+            <h3>Effortless D-pad navigation &amp; clutter-free Settings.</h3>
+            <p>Renamed <strong>Profiles</strong> to <strong>Settings</strong> across 5 focused pages with two-pane TV/tablet layout and Back-button stepping. Live TV gains a left-hand category sidebar, live mini-preview, Mini-EPG overlay, 850 ms hold-OK menus, and zero stray keyboard popups.</p>
             <div class="spotlight-specs">
-              <span class="spec-tag">SkipDB.tv</span>
-              <span class="spec-tag">Auto-Next Ep</span>
-              <span class="spec-tag">Resume + Restart</span>
-              <span class="spec-tag">Live PiP</span>
+              <span class="spec-tag">5 Settings Pages</span>
+              <span class="spec-tag">Live Mini-Preview</span>
+              <span class="spec-tag">Back Ladder</span>
+              <span class="spec-tag">Hold-OK 850ms</span>
             </div>
           </article>
 
           <article class="spotlight-card reveal">
-            <span class="spotlight-kicker">Full App Backup &amp; Custom Sorting</span>
-            <h3>Organize every tab, then clone your setup in one file.</h3>
-            <p>Sort Live TV, Movies, and Shows independently, press-and-hold anywhere for instant actions, and export everything&mdash;profiles, credentials, watch history, favorites, hidden categories, themes &amp; TMDB key&mdash;to import onto any new phone or TV.</p>
+            <span class="spotlight-kicker">Multi-Day Sports, SkipDB &amp; Clean Playback</span>
+            <h3>Every game across 5 days &amp; zero subtitle clutter.</h3>
+            <p>Timezone-safe daily scoreboard fetching restores missing yesterday and upcoming NBA, NHL &amp; soccer games with 72-hour EPG matching and a 2-column TV grid. Subtitles now start <strong>off</strong> by default, while SkipDB adds IMDb fallback and Related Titles + clickable cast enrich VOD.</p>
             <div class="spotlight-specs">
-              <span class="spec-tag">1-File Backup</span>
-              <span class="spec-tag">Login Restore</span>
-              <span class="spec-tag">Per-Tab Sort</span>
-              <span class="spec-tag">Press &amp; Hold</span>
+              <span class="spec-tag">Daily Sports Fix</span>
+              <span class="spec-tag">72h EPG Match</span>
+              <span class="spec-tag">Subs Off Default</span>
+              <span class="spec-tag">SkipDB + Cast</span>
             </div>
           </article>
         </div>
@@ -492,95 +603,95 @@
         <div class="section-header reveal">
           <p class="section-kicker">Complete Feature Set</p>
           <h2>Fast on 100,000+ channel libraries, simple from the first tap.</h2>
-          <p>Engineered with streaming JSON/M3U parsers, Room indexing, and responsive Compose layouts that shine on both phones and living-room TVs.</p>
+          <p>Engineered with progressive sync, streaming JSON/M3U parsers, Room indexing, and responsive Compose layouts tailored for both touchscreens and living-room TV remotes.</p>
         </div>
 
         <div class="feature-grid">
           <article class="feature-item reveal">
-            <span class="feature-index">01 / LIVE TV &amp; GUIDE</span>
-            <h3>Cards View, EPG Grid &amp; Catch-Up</h3>
-            <p>Launch straight into your Favorites, jump into Recently Watched, or toggle the horizontally scrollable EPG Grid to browse past and upcoming programs.</p>
+            <span class="feature-index">01 / HOME HUB &amp; STARTUP</span>
+            <h3>Personalized Home Page Across Every Device</h3>
+            <p>Open directly to your followed sports, continue-watching rows, recent channels, and favorite shelves&mdash;or choose any preferred startup screen.</p>
             <ul class="feature-points">
-              <li>Full MPEG-TS &amp; chunked HLS audio PID discovery so English tracks always appear</li>
-              <li>Automatic Catch-Up replay across Xtream timeshift and M3U archive formats</li>
-              <li>Hide unwanted categories and sort channels by number, A&ndash;Z, Favorites, or Recent</li>
+              <li>Today &amp; Tomorrow sports shelf puts followed teams first (hides automatically if empty)</li>
+              <li>Combined Movies &amp; Shows Recently Watched plus last 10 Recently Watched Channels</li>
+              <li>Favorite Movies and Favorite Shows poster shelves with quick touch/hold actions</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">02 / SPORTS HUB</span>
-            <h3>5-Day Calendar &amp; Smart Channel Matching</h3>
-            <p>Browse yesterday&rsquo;s final scores, today&rsquo;s live games, and the next 3 days across NFL, NBA, MLB, NHL, soccer, and UFC paired with the channels carrying them.</p>
+            <span class="feature-index">02 / LIVE TV, MINI-PREVIEW &amp; REMOTE</span>
+            <h3>EPG Grid, Catch-Up &amp; Living-Room TV Polish</h3>
+            <p>Browse Favorites first, switch between Cards and EPG Grid (default on TV), and preview channels live before jumping into fullscreen.</p>
             <ul class="feature-points">
-              <li>Horizontal 5-day picker with per-day game counts for your chosen sports</li>
-              <li>Prioritizes linear &amp; regional sports networks ahead of generic league feeds</li>
-              <li>Follow favorite leagues &amp; teams, hide sports, and pin preferred channels per game</li>
+              <li>Tablet/TV mini-preview: 1 tap previews with EPG details, 2nd tap opens fullscreen smoothly</li>
+              <li>Left-hand category sidebar on TV with Back ladder (Guide &rarr; Categories &rarr; Main Menu)</li>
+              <li>D-pad player shortcuts: Left opens Mini-EPG overlay, Right jumps to last channel</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">03 / MOVIES &amp; SHOWS</span>
-            <h3>Seasons, TMDB Metadata &amp; Resume + Start Over</h3>
-            <p>Dedicated Movies and Shows tabs with Recently Watched and Favorites shelves, clean season pickers, and optional TMDB cast, directors, and artwork.</p>
+            <span class="feature-index">03 / MULTI-DAY SPORTS HUB</span>
+            <h3>5-Day Calendar, 72h EPG Match &amp; 2-Column TV Grid</h3>
+            <p>Browse yesterday&rsquo;s final scores, today&rsquo;s live games, and the next 3 days across NFL, NBA, MLB, NHL, soccer, and UFC with reliable daily fetching.</p>
             <ul class="feature-points">
-              <li>Resumes Movies &amp; Episodes where you left off by default, with 1-tap Start Over everywhere</li>
-              <li>Auto-Play Next Episode on completion or when skipping credits (toggleable in Settings)</li>
-              <li>Persistent favorites &amp; resume points stay protected across playlist re-syncs</li>
+              <li>Timezone-safe individual daily scoreboard requests keep NBA, NHL &amp; soccer complete</li>
+              <li>72-hour future EPG matching pairs upcoming games to preferred broadcast channels</li>
+              <li>2-column event grid on Android TV with favorite leagues/teams &amp; pinned channels</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">04 / SMART MEDIA3 PLAYER</span>
-            <h3>FFmpeg Dolby/DTS, SkipDB &amp; Continuous PiP</h3>
-            <p>Powered by AndroidX Media3 (ExoPlayer) + bundled FFmpeg audio decoding with adaptive phone touch and Android TV D-pad controls.</p>
+            <span class="feature-index">04 / MOVIES, SHOWS &amp; DISCOVERY</span>
+            <h3>Related Titles, Clickable Cast &amp; Resume + Start Over</h3>
+            <p>Dedicated Movies and Shows tabs with season breakdowns, optional TMDB metadata, and deep cross-library discovery.</p>
+            <ul class="feature-points">
+              <li>Related titles linked directly on VOD info pages (placed below episodes on shows)</li>
+              <li>Click any actor to explore other Movies &amp; Shows they appear in across your library</li>
+              <li>Default Resume with 1-tap Start Over everywhere plus toggleable Auto-Play Next Episode</li>
+            </ul>
+          </article>
+
+          <article class="feature-item reveal">
+            <span class="feature-index">05 / SMART MEDIA3 PLAYER</span>
+            <h3>FFmpeg Dolby/DTS, SkipDB &amp; Clean Subtitles</h3>
+            <p>Powered by AndroidX Media3 (ExoPlayer) + bundled FFmpeg audio decoding with auto-English track selection and clean playback defaults.</p>
             <ul class="feature-points">
               <li>Decodes AC-3, E-AC-3, Atmos/JOC, DTS, TrueHD, MP2, FLAC &amp; Opus in software</li>
-              <li>Open SkipDB.tv button (or Auto-Skip) for Intros, Recaps, Credits &amp; Previews</li>
-              <li>Continuous Picture-in-Picture with Android 12+ auto-enter and floating Play/Pause</li>
+              <li>Subtitles &amp; closed captions start <strong>off</strong> by default (toggle anytime in player menu)</li>
+              <li>SkipDB.tv + IMDb fallback for Intros, Recaps &amp; Credits plus continuous PiP playback</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">05 / UNIVERSAL SEARCH &amp; QUICK ACTIONS</span>
-            <h3>Search Everything &amp; Press-and-Hold Anywhere</h3>
-            <p>Find any Live TV channel, currently airing EPG program, Movie, TV Show, or live sports matchup in one unified search screen.</p>
+            <span class="feature-index">06 / UNIVERSAL SEARCH &amp; QUICK ACTIONS</span>
+            <h3>Clean Pages &amp; Deliberate 850 ms Hold-OK Menus</h3>
+            <p>Search Live TV (+ airing EPG), Movies, Shows, and Sports from one screen without stray keyboard popups across TV navigation.</p>
             <ul class="feature-points">
-              <li>Filter results across All, Sports, Live TV, Movies, and Shows with instant counts</li>
-              <li>Press-and-hold channels, VOD posters, episodes, sports &amp; search results for quick actions</li>
-              <li>Quick-access Search button on phones and dedicated Search tab on Android TV</li>
+              <li>Removed per-page search bars for frictionless Android TV remote browsing</li>
+              <li>Touch-and-hold on mobile or 850 ms hold-OK on TV with accidental-click guard</li>
+              <li>Quick Favorite, Resume, Restart, Catch-Up &amp; Hide Category menus everywhere</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">06 / SORTING &amp; CUSTOMIZATION</span>
-            <h3>Per-Tab Sort Orders &amp; 6 Built-In Themes</h3>
-            <p>Tailor Live TV, Movies, and Shows independently to match how you browse, wrapped in 6 warm and high-contrast themes.</p>
+            <span class="feature-index">07 / 5-PAGE SETTINGS &amp; 14 THEMES</span>
+            <h3>Cleanly Organized Settings &amp; Custom Looks</h3>
+            <p>Renamed from Profiles to <strong>Settings</strong> with five focused pages, fast progressive sync, and 14 dark &amp; light built-in themes.</p>
             <ul class="feature-points">
-              <li>Sort by A&ndash;Z, Z&ndash;A, Release Date, Recently Added, Rating, Favorites, Recent, or Channel #</li>
-              <li>Independent WorkManager background auto-sync schedules for Playlist &amp; EPG</li>
-              <li>Multi-profile parental PIN lock and category hiding across every tab</li>
+              <li>Playlists &amp; Sync, Appearance &amp; Startup, Playback &amp; SkipDB, Categories/TMDB/Lock, Backup &amp; Updates</li>
+              <li>Two-pane sidebar on TV/tablet with stepped Back navigation; hub + sub-pages on phone</li>
+              <li>Independent WorkManager background auto-sync schedules &amp; instant category hiding</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">07 / FULL APP BACKUP &amp; RESTORE</span>
-            <h3>Transfer Everything to Another Device</h3>
-            <p>Export your entire PeachyStream setup to a single portable JSON file and restore it on a new phone, tablet, or Android TV in seconds.</p>
+            <span class="feature-index">08 / BACKUP, RESTORE &amp; IN-APP UPDATES</span>
+            <h3>Transfer Everything &amp; Update in One Tap</h3>
+            <p>Clone your entire setup across phones, tablets, and TVs with one JSON file, and stay current via built-in GitHub Releases updates.</p>
             <ul class="feature-points">
-              <li>Saves profiles, credentials, theme, TMDB key, auto-sync, SkipDB &amp; sort preferences</li>
-              <li>Includes hidden categories, favorites, watch history, resume points &amp; pinned channels</li>
-              <li>Restore from Settings or tap Restore Backup directly on the initial Login screen</li>
-            </ul>
-          </article>
-
-          <article class="feature-item reveal">
-            <span class="feature-index">08 / IN-APP UPDATES</span>
-            <h3>One-Tap GitHub Releases Updater</h3>
-            <p>Stay on the newest build automatically without hunting for APKs&mdash;PeachyStream checks GitHub Releases right inside the app.</p>
-            <ul class="feature-points">
-              <li>Silent update check at launch plus manual check button in Profiles &amp; Settings</li>
-              <li>Displays each build&rsquo;s changelog and live download progress before installing</li>
-              <li>Permanently signed release certificate so updates install cleanly right in place</li>
+              <li>Saves profiles, credentials, startup screen, theme, TMDB key, sorting, favorites &amp; history</li>
+              <li>Restore from <strong>Settings &rarr; Backup &amp; Updates</strong> or right on the Login screen</li>
+              <li>Permanently signed release APK updates right in place with per-build changelogs</li>
             </ul>
           </article>
         </div>
@@ -599,12 +710,12 @@
           <div class="step-card reveal">
             <span class="step-num">1</span>
             <h3>Download the Latest APK</h3>
-            <p>Use the permanent download link below (always redirects to the newest signed build, ~9.9 MB with FFmpeg audio bundled).</p>
+            <p>Use the permanent download link below (always redirects to the newest signed build, ~10.0 MB with FFmpeg audio bundled).</p>
           </div>
           <div class="step-card reveal">
             <span class="step-num">2</span>
             <h3>Install &amp; Auto-Update Later</h3>
-            <p>Install on your phone, tablet, or TV. Future releases update right inside <strong>Profiles &amp; Settings &rarr; App Updates</strong>.</p>
+            <p>Install on your phone, tablet, or TV. Future releases update right inside <strong>Settings &rarr; Backup &amp; Updates</strong>.</p>
           </div>
           <div class="step-card reveal">
             <span class="step-num">3</span>
@@ -635,7 +746,7 @@
 
           <div class="tv-adb-row">
             <span>Prefer sideloading via ADB?</span>
-            <code id="adb-install-cmd">adb install -r PeachyStream-v1.0.14.apk</code>
+            <code id="adb-install-cmd">adb install -r PeachyStream-v1.0.21.apk</code>
           </div>
         </div>
       </div>
@@ -645,10 +756,10 @@
       <div class="container">
         <div class="release-box reveal">
           <div>
-            <span class="release-tag" data-version-tag>v1.0.14</span>
-            <h3 id="release-title">PeachyStream v1.0.14 (Build 15)</h3>
+            <span class="release-tag" data-version-tag>v1.0.21</span>
+            <h3 id="release-title">PeachyStream v1.0.21 (Build 22)</h3>
             <p class="release-summary" id="release-summary">
-              Full MPEG-TS &amp; chunked HLS Live TV English audio discovery (fixing Spanish/SAP fallbacks), bundled FFmpeg Dolby/DTS audio decoding, default VOD Resume + Start Over everywhere, Auto-Play Next Episode on completion &amp; Skip Credits, continuous PiP, per-tab custom sorting, and 1-file Full App Backup &amp; Restore.
+              Fixes missing previous and future sports games (NBA, NHL, EPL, La Liga) via individual timezone-safe daily fetching and 72-hour EPG matching, disables subtitles by default across playback, renames Profiles to Settings, and reorganizes Settings into five adaptive pages for phones, tablets, and Android TV.
             </p>
           </div>
 
@@ -656,10 +767,10 @@
             <a id="release-download-btn" class="btn btn-primary" data-apk-download href="https://github.com/dustinpryor/PeachyStream/releases/latest/download/PeachyStream-latest.apk">
               Download Latest APK
             </a>
-            <a id="release-notes-btn" class="btn btn-secondary" data-release-link href="https://github.com/dustinpryor/PeachyStream/releases/tag/v1.0.14" target="_blank" rel="noopener noreferrer">
+            <a id="release-notes-btn" class="btn btn-secondary" data-release-link href="https://github.com/dustinpryor/PeachyStream/releases/tag/v1.0.21" target="_blank" rel="noopener noreferrer">
               View Release Notes on GitHub
             </a>
-            <div class="release-stats" id="release-stats">9.9 MB &bull; TV Downloader: 4119288 &bull; Android 7.0+ &amp; TV</div>
+            <div class="release-stats" id="release-stats">10.0 MB &bull; TV Downloader: 4119288 &bull; Android 7.0+ &amp; TV</div>
           </div>
         </div>
       </div>

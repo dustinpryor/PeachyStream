@@ -171,7 +171,7 @@ class PlayerActivity : ComponentActivity() {
     private var playbackSpeed by mutableFloatStateOf(1f)
     private var audioTracks by mutableStateOf<List<TrackOption>>(emptyList())
     private var subtitleTracks by mutableStateOf<List<TrackOption>>(emptyList())
-    private var subtitlesDisabled by mutableStateOf(false)
+    private var subtitlesDisabled by mutableStateOf(true)
     private var userSelectedAudioTrack = false
     private var lastAutoEvaluatedAudioSignature: String = ""
     private var hlsMediaSourceFactory: HlsMediaSource.Factory? = null
@@ -427,6 +427,7 @@ class PlayerActivity : ComponentActivity() {
         player.addListener(listener)
 
         if (claimed != null) {
+            subtitlesDisabled = C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes
             refreshAvailableTracks(player.currentTracks)
         } else {
             playMedia(currentStreamUrl, startPositionMs = if (!isLiveStream) initialResumeMs else 0L)
@@ -894,10 +895,7 @@ class PlayerActivity : ComponentActivity() {
     private fun disableSubtitles() {
         val player = exoPlayer ?: return
         subtitlesDisabled = true
-        player.trackSelectionParameters = player.trackSelectionParameters
-            .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .build()
+        PeachyPlayerBuilder.disableSubtitles(player)
     }
 
     private var pipReceiverRegistered = false

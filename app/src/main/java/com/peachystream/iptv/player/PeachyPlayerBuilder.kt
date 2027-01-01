@@ -67,6 +67,7 @@ object PeachyPlayerBuilder {
                 .setExceedAudioConstraintsIfNecessary(true)
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
                 .setAllowAudioMixedChannelCountAdaptiveness(true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .build()
         }
 
@@ -85,6 +86,14 @@ object PeachyPlayerBuilder {
             player = player,
             hlsMediaSourceFactory = hlsMediaSourceFactory
         )
+    }
+
+    fun disableSubtitles(player: ExoPlayer) {
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
     }
 
     fun prepareMedia(

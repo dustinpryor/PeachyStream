@@ -32,6 +32,12 @@ enum class LiveTvBackAction {
     PASS_THROUGH
 }
 
+enum class SettingsBackAction {
+    POP_SUBPAGE,
+    FOCUS_CATEGORY_LIST,
+    PASS_THROUGH
+}
+
 enum class DialogSelectKeyDecision {
     /** Consume and ignore this key event (held-key repeat, orphan KeyUp, or within open grace period). */
     CONSUME_IGNORE,
@@ -82,6 +88,31 @@ object TvRemoteKeyPolicy {
             isGuideFocused -> LiveTvBackAction.FOCUS_CATEGORIES
             isCategoriesFocused && hasMainMenuRail -> LiveTvBackAction.FOCUS_MAIN_MENU
             else -> LiveTvBackAction.PASS_THROUGH
+        }
+    }
+
+    /**
+     * Resolves Back button behavior on Settings:
+     * - Phone / single-pane: pop active sub-page back to the Settings hub.
+     * - TV two-pane: step from the detail pane back to the Settings category list, then pass through.
+     */
+    fun resolveSettingsBackAction(
+        isTv: Boolean,
+        useTwoPane: Boolean,
+        isDetailFocused: Boolean,
+        hasSelectedMobilePage: Boolean
+    ): SettingsBackAction {
+        if (!useTwoPane) {
+            return if (hasSelectedMobilePage) {
+                SettingsBackAction.POP_SUBPAGE
+            } else {
+                SettingsBackAction.PASS_THROUGH
+            }
+        }
+        return if (isTv && isDetailFocused) {
+            SettingsBackAction.FOCUS_CATEGORY_LIST
+        } else {
+            SettingsBackAction.PASS_THROUGH
         }
     }
 }

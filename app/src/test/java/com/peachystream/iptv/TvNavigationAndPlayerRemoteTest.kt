@@ -6,6 +6,7 @@ import com.peachystream.iptv.player.PlayerRemoteControl
 import com.peachystream.iptv.ui.components.DialogSelectKeyDecision
 import com.peachystream.iptv.ui.components.DialogSelectKeyGuard
 import com.peachystream.iptv.ui.components.LiveTvBackAction
+import com.peachystream.iptv.ui.components.SettingsBackAction
 import com.peachystream.iptv.ui.components.TvRemoteKeyPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +74,60 @@ class TvNavigationAndPlayerRemoteTest {
                 isGuideFocused = true,
                 isCategoriesFocused = false,
                 hasMainMenuRail = false
+            )
+        )
+    }
+
+    @Test
+    fun settingsBackAction_stepsCleanlyOnPhoneAndTv() {
+        // Phone inside sub-page -> Back pops to Settings hub
+        assertEquals(
+            SettingsBackAction.POP_SUBPAGE,
+            TvRemoteKeyPolicy.resolveSettingsBackAction(
+                isTv = false,
+                useTwoPane = false,
+                isDetailFocused = true,
+                hasSelectedMobilePage = true
+            )
+        )
+        // Phone on Settings hub -> default system Back
+        assertEquals(
+            SettingsBackAction.PASS_THROUGH,
+            TvRemoteKeyPolicy.resolveSettingsBackAction(
+                isTv = false,
+                useTwoPane = false,
+                isDetailFocused = false,
+                hasSelectedMobilePage = false
+            )
+        )
+        // TV two-pane with detail pane focused -> Back focuses category sidebar
+        assertEquals(
+            SettingsBackAction.FOCUS_CATEGORY_LIST,
+            TvRemoteKeyPolicy.resolveSettingsBackAction(
+                isTv = true,
+                useTwoPane = true,
+                isDetailFocused = true,
+                hasSelectedMobilePage = false
+            )
+        )
+        // TV two-pane already on category sidebar -> pass through to MainActivity rail BackHandler
+        assertEquals(
+            SettingsBackAction.PASS_THROUGH,
+            TvRemoteKeyPolicy.resolveSettingsBackAction(
+                isTv = true,
+                useTwoPane = true,
+                isDetailFocused = false,
+                hasSelectedMobilePage = false
+            )
+        )
+        // Tablet two-pane (non-TV) -> default system Back
+        assertEquals(
+            SettingsBackAction.PASS_THROUGH,
+            TvRemoteKeyPolicy.resolveSettingsBackAction(
+                isTv = false,
+                useTwoPane = true,
+                isDetailFocused = true,
+                hasSelectedMobilePage = false
             )
         )
     }

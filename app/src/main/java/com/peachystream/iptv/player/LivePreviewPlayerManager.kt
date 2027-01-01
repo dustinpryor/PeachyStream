@@ -158,6 +158,7 @@ class LivePreviewPlayerManager(
 
         owner = PlaybackOwner.PREVIEW
         lastAudioSignature = ""
+        PeachyPlayerBuilder.disableSubtitles(player)
         PeachyPlayerBuilder.prepareMedia(
             player = player,
             hlsFactory = hlsFactory,

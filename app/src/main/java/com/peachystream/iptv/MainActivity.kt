@@ -32,8 +32,8 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
@@ -352,7 +352,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
             MainDestination.SPORTS to Icons.Filled.EmojiEvents,
             MainDestination.MOVIES to Icons.Filled.Movie,
             MainDestination.SHOWS to Icons.Filled.Tv,
-            MainDestination.SETTINGS to Icons.Filled.Person
+            MainDestination.SETTINGS to Icons.Filled.Settings
         )
     }
 
@@ -364,7 +364,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
             MainDestination.MOVIES to Icons.Filled.Movie,
             MainDestination.SHOWS to Icons.Filled.Tv,
             MainDestination.SEARCH to Icons.Filled.Search,
-            MainDestination.SETTINGS to Icons.Filled.Person
+            MainDestination.SETTINGS to Icons.Filled.Settings
         )
     }
 
@@ -732,6 +732,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 activeProfile = activeProfile,
                 playerSettings = playerSettings,
                 isSyncing = isSyncing || isBackgroundSyncing,
+                isTv = isTv,
                 syncProgressText = backgroundSyncText ?: syncProgressText,
                 parentalUnlocked = parentalUnlocked,
                 hiddenLiveCount = hiddenChannelCategories.size,

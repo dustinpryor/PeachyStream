@@ -47,13 +47,19 @@ class SportsFeedClient(private val okHttpClient: OkHttpClient) {
     ): List<SportGame> = withContext(Dispatchers.IO) {
         val path = league.espnPath ?: return@withContext emptyList()
         val baseUrl = "https://site.api.espn.com/apis/site/v2/sports/$path/scoreboard"
-        val dateRange = SportsDateWindow.espnDateRangeParam(nowMs, timeZone)
+        val singleDates = SportsDateWindow.espnSingleDateParams(nowMs, timeZone)
 
-        val rangedGames = fetchAndParseUrl("$baseUrl?dates=$dateRange", league)
-        val rawGames = if (rangedGames.isNotEmpty()) {
-            rangedGames
+        val perDayGames = coroutineScope {
+            singleDates.map { dateStr ->
+                async {
+                    fetchAndParseUrl("$baseUrl?dates=$dateStr", league, nowMs, timeZone)
+                }
+            }.awaitAll().flatten()
+        }
+        val rawGames = if (perDayGames.isNotEmpty()) {
+            perDayGames
         } else {
-            fetchAndParseUrl(baseUrl, league)
+            fetchAndParseUrl(baseUrl, league, nowMs, timeZone)
         }
 
         rawGames
@@ -61,10 +67,22 @@ class SportsFeedClient(private val okHttpClient: OkHttpClient) {
                 SportsDateWindow.isWithinAllowedWindow(game.startTimeMs, nowMs, timeZone) ||
                     game.status == GameStatus.LIVE
             }
+            .sortedBy {
+                when (it.status) {
+                    GameStatus.LIVE -> 0
+                    GameStatus.FINAL -> 1
+                    GameStatus.UPCOMING -> 2
+                }
+            }
             .distinctBy { it.id }
     }
 
-    private fun fetchAndParseUrl(url: String, league: SportsLeague): List<SportGame> {
+    private fun fetchAndParseUrl(
+        url: String,
+        league: SportsLeague,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): List<SportGame> {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "PeachyStream/1.0 (Android)")
@@ -75,12 +93,17 @@ class SportsFeedClient(private val okHttpClient: OkHttpClient) {
                 if (!resp.isSuccessful) return emptyList()
                 val body = resp.body?.string().orEmpty()
                 if (body.isBlank()) return emptyList()
-                parseEspnScoreboardJson(body, league)
+                parseEspnScoreboardJson(body, league, nowMs, timeZone)
             }
         }.getOrDefault(emptyList())
     }
 
-    fun parseEspnScoreboardJson(rawJson: String, league: SportsLeague): List<SportGame> {
+    fun parseEspnScoreboardJson(
+        rawJson: String,
+        league: SportsLeague,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): List<SportGame> {
         val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
             ?: return emptyList()
         val events = root["events"] as? JsonArray ?: return emptyList()
@@ -142,7 +165,7 @@ class SportsFeedClient(private val okHttpClient: OkHttpClient) {
 
             // ESPN's shortDetail hardcodes EST for scheduled games; format UPCOMING games in user's local timezone!
             val resolvedStatusDetail = when (status) {
-                GameStatus.UPCOMING -> formatLocalGameTime(eventDateMs)
+                GameStatus.UPCOMING -> formatLocalGameTime(eventDateMs, nowMs, timeZone)
                 GameStatus.LIVE -> statusDetail.ifBlank { "LIVE" }
                 GameStatus.FINAL -> statusDetail.ifBlank { "Final" }
             }

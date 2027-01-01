@@ -2,11 +2,11 @@
   const REPO = "dustinpryor/PeachyStream";
   const PERMANENT_APK_URL = `https://github.com/${REPO}/releases/latest/download/PeachyStream-latest.apk`;
   const FALLBACK = {
-    tag: "v1.0.14",
-    title: "PeachyStream v1.0.14 (Build 15)",
+    tag: "v1.0.21",
+    title: "PeachyStream v1.0.21 (Build 22)",
     apkUrl: PERMANENT_APK_URL,
-    releaseUrl: `https://github.com/${REPO}/releases/tag/v1.0.14`,
-    sizeLabel: "9.9 MB",
+    releaseUrl: `https://github.com/${REPO}/releases/tag/v1.0.21`,
+    sizeLabel: "10.0 MB",
     dateLabel: "Latest release"
   };
 
@@ -28,7 +28,7 @@
     });
   });
 
-  // 2. Interactive 6-theme switcher
+  // 2. Interactive 14-theme switcher
   const previewShell = document.getElementById("app-preview-shell");
   const swatchButtons = document.querySelectorAll("[data-theme-pick]");
 
