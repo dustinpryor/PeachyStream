@@ -16,4 +16,4 @@
 
 ### Install / Update
 - **In-App Updater**: Open **Profiles & Settings → App Updates** (or tap the update prompt on launch) to download and install directly over v1.0.11+ with the permanent release signature.
-- **Android TV / Fire TV**: Install via Downloader code **`3798495`** or download `PeachyStream-v1.0.14.apk` from Assets below.
+- **Android TV / Fire TV**: Install via permanent Downloader code **`4119288`** (always downloads the latest build automatically), or grab `PeachyStream-latest.apk` / `PeachyStream-v1.0.14.apk` from Assets below.
