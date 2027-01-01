@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -85,7 +86,9 @@ import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.data.remote.VodCastMember
 import com.peachystream.iptv.data.remote.VodRichMetadata
+import com.peachystream.iptv.player.VodResumeHelper
 import com.peachystream.iptv.ui.ListFilterState
+import com.peachystream.iptv.ui.components.EpisodeQuickActionsDialog
 import com.peachystream.iptv.ui.components.SortOrderDialog
 import com.peachystream.iptv.ui.components.VodQuickActionsDialog
 import com.peachystream.iptv.ui.theme.PeachyColors
@@ -749,7 +752,7 @@ private fun VodPosterCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun VodDetailDialog(
     item: VodItemEntity,
@@ -768,6 +771,9 @@ internal fun VodDetailDialog(
     onToggleFavorite: () -> Unit
 ) {
     val isSeries = item.vodType == VodType.SERIES.name
+    val haptics = LocalHapticFeedback.current
+    var quickActionEpisode by remember(item.id) { mutableStateOf<SeriesEpisodeEntity?>(null) }
+
     LaunchedEffect(item.id) {
         onLoadMetadata()
         if (isSeries) onLoadEpisodes()
@@ -783,6 +789,14 @@ internal fun VodDetailDialog(
         mutableStateOf(VodSeasonOrganizer.resolveDefaultSeason(episodes))
     }
     val seasonEpisodes = episodesBySeason[selectedSeason].orEmpty()
+    val resumableEpisode = remember(episodes) {
+        episodes
+            .filter { VodResumeHelper.hasResumableProgress(it.resumePositionMs, it.durationMs) }
+            .maxByOrNull { it.lastWatchedAt }
+    }
+    val movieResumeMs = remember(item.resumePositionMs, item.durationMs) {
+        VodResumeHelper.effectiveResumeMs(item.resumePositionMs, item.durationMs)
+    }
 
     val heroImage = richMetadata?.backdropUrl ?: richMetadata?.posterUrl ?: item.backdropUrl ?: item.posterUrl
     val displayTitle = richMetadata?.title?.ifBlank { item.name } ?: item.name
@@ -992,7 +1006,7 @@ internal fun VodDetailDialog(
                             }
                         }
 
-                        // Primary Play Controls for Movies
+                        // Primary Play Controls for Movies (resumes by default with Start Over option)
                         if (!isSeries) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1007,8 +1021,8 @@ internal fun VodDetailDialog(
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = PeachyColors.OnPrimary)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (item.resumePositionMs > 10_000L) {
-                                            "Resume (${formatDurationMs(item.resumePositionMs)})"
+                                        text = if (movieResumeMs > 0L) {
+                                            "Resume (${VodResumeHelper.formatTimestamp(movieResumeMs)})"
                                         } else {
                                             "Play Movie"
                                         },
@@ -1016,14 +1030,63 @@ internal fun VodDetailDialog(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                                if (item.resumePositionMs > 10_000L) {
+                                if (movieResumeMs > 0L) {
                                     OutlinedButton(
                                         onClick = { onPlayMovie(true) },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
                                     ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Replay,
+                                            contentDescription = null,
+                                            tint = PeachyColors.PeachSoft,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text("Start Over")
                                     }
+                                }
+                            }
+                        } else if (resumableEpisode != null) {
+                            val epResumeMs = VodResumeHelper.effectiveResumeMs(
+                                resumableEpisode.resumePositionMs,
+                                resumableEpisode.durationMs
+                            )
+                            val epCode = "S%02dE%02d".format(
+                                resumableEpisode.seasonNumber,
+                                resumableEpisode.episodeNumber
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onPlayEpisode(resumableEpisode, false) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = PeachyColors.PeachPrimary),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = PeachyColors.OnPrimary)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Resume $epCode (${VodResumeHelper.formatTimestamp(epResumeMs)})",
+                                        color = PeachyColors.OnPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onPlayEpisode(resumableEpisode, true) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Replay,
+                                        contentDescription = null,
+                                        tint = PeachyColors.PeachSoft,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Start $epCode Over")
                                 }
                             }
                         }
@@ -1270,6 +1333,12 @@ internal fun VodDetailDialog(
 
                     if (!isLoadingEpisodes && seasonEpisodes.isNotEmpty()) {
                         items(seasonEpisodes, key = { "ep_${it.id}" }) { ep ->
+                            val epResumeMs = VodResumeHelper.effectiveResumeMs(ep.resumePositionMs, ep.durationMs)
+                            val epProgress = if (epResumeMs > 0L) {
+                                VodResumeHelper.progressFraction(epResumeMs, ep.durationMs)
+                            } else {
+                                0f
+                            }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = PeachyColors.SurfaceDark,
@@ -1277,63 +1346,110 @@ internal fun VodDetailDialog(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
                                     .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                    .clickable { onPlayEpisode(ep, false) }
+                                    .combinedClickable(
+                                        onClick = { onPlayEpisode(ep, false) },
+                                        onLongClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            quickActionEpisode = ep
+                                        }
+                                    )
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = PeachyColors.PeachPrimary.copy(alpha = 0.18f)
+                                Column {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "E%02d".format(ep.episodeNumber),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = PeachyColors.PeachPrimary,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = VodSeasonOrganizer.cleanEpisodeTitle(ep),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = PeachyColors.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (ep.plot.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = PeachyColors.PeachPrimary.copy(alpha = 0.18f)
+                                        ) {
                                             Text(
-                                                text = ep.plot,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = PeachyColors.TextSecondary,
-                                                maxLines = 2,
+                                                text = "E%02d".format(ep.episodeNumber),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = PeachyColors.PeachPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = VodSeasonOrganizer.cleanEpisodeTitle(ep),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = PeachyColors.TextPrimary,
+                                                maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                        }
-                                        val subParts = buildList {
-                                            if (ep.resumePositionMs > 5_000L) {
-                                                add("Resume at ${formatDurationMs(ep.resumePositionMs)}")
+                                            if (ep.plot.isNotBlank()) {
+                                                Text(
+                                                    text = ep.plot,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = PeachyColors.TextSecondary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
-                                            if (ep.durationMs >= 60_000L) {
-                                                add("${ep.durationMs / 60_000L}m")
+                                            val subParts = buildList {
+                                                if (epResumeMs > 0L) {
+                                                    add("Resume at ${VodResumeHelper.formatTimestamp(epResumeMs)}")
+                                                }
+                                                if (ep.durationMs >= 60_000L) {
+                                                    add("${ep.durationMs / 60_000L}m")
+                                                }
+                                            }
+                                            if (subParts.isNotEmpty()) {
+                                                Text(
+                                                    text = subParts.joinToString(" • "),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (epResumeMs > 0L) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                                                )
                                             }
                                         }
-                                        if (subParts.isNotEmpty()) {
-                                            Text(
-                                                text = subParts.joinToString(" • "),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (ep.resumePositionMs > 5_000L) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
-                                            )
+                                        if (epResumeMs > 0L) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = PeachyColors.SurfaceElevated,
+                                                modifier = Modifier
+                                                    .padding(end = 6.dp)
+                                                    .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                                    .clickable { onPlayEpisode(ep, true) }
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Replay,
+                                                        contentDescription = "Start over",
+                                                        tint = PeachyColors.PeachSoft,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "Restart",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = PeachyColors.PeachSoft,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                            }
                                         }
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = if (epResumeMs > 0L) "Resume episode" else "Play episode",
+                                            tint = PeachyColors.PeachPrimary
+                                        )
                                     }
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "Play episode",
-                                        tint = PeachyColors.PeachPrimary
-                                    )
+                                    if (epProgress > 0f) {
+                                        LinearProgressIndicator(
+                                            progress = { epProgress },
+                                            color = PeachyColors.PeachPrimary,
+                                            trackColor = PeachyColors.SurfaceElevated,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(3.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1341,6 +1457,18 @@ internal fun VodDetailDialog(
                 }
             }
         }
+    }
+
+    quickActionEpisode?.let { ep ->
+        EpisodeQuickActionsDialog(
+            episodeTitle = VodSeasonOrganizer.cleanEpisodeTitle(ep),
+            seasonEpisodeCode = "S%02dE%02d".format(ep.seasonNumber, ep.episodeNumber),
+            resumePositionMs = ep.resumePositionMs,
+            durationMs = ep.durationMs,
+            onResume = { onPlayEpisode(ep, false) },
+            onStartOver = { onPlayEpisode(ep, true) },
+            onDismiss = { quickActionEpisode = null }
+        )
     }
 }
 

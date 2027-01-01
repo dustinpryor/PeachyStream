@@ -284,6 +284,11 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     }
 
     val playMovie: (com.peachystream.iptv.data.local.VodItemEntity, Boolean) -> Unit = { movie, fromStart ->
+        val resumePosition = if (fromStart) {
+            0L
+        } else {
+            com.peachystream.iptv.player.VodResumeHelper.effectiveResumeMs(movie.resumePositionMs, movie.durationMs)
+        }
         context.startActivity(
             PlayerActivity.createVodIntent(
                 context = context,
@@ -293,7 +298,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                     .joinToString(" • "),
                 streamUrl = movie.streamUrl,
                 vodId = movie.id,
-                resumeMs = if (fromStart) 0L else movie.resumePositionMs,
+                resumeMs = resumePosition,
+                startFromBeginning = fromStart,
                 mediaTitle = movie.name,
                 mediaYear = movie.releaseYear,
                 isSeries = false
@@ -306,6 +312,11 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
         com.peachystream.iptv.data.local.SeriesEpisodeEntity,
         Boolean
     ) -> Unit = { series, ep, fromStart ->
+        val resumePosition = if (fromStart) {
+            0L
+        } else {
+            com.peachystream.iptv.player.VodResumeHelper.effectiveResumeMs(ep.resumePositionMs, ep.durationMs)
+        }
         context.startActivity(
             PlayerActivity.createVodIntent(
                 context = context,
@@ -315,7 +326,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 vodId = series.id,
                 episodeId = ep.id,
                 seriesId = series.id,
-                resumeMs = if (fromStart) 0L else ep.resumePositionMs,
+                resumeMs = resumePosition,
+                startFromBeginning = fromStart,
                 mediaTitle = series.name,
                 mediaYear = series.releaseYear,
                 isSeries = true,
@@ -552,6 +564,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onSetHardwareDecoder = { viewModel.setHardwareDecoder(it) },
                 onSetSkipDbEnabled = { viewModel.setSkipDbEnabled(it) },
                 onSetAutoSkipSegments = { viewModel.setAutoSkipSegments(it) },
+                onSetAutoPlayNextEpisode = { viewModel.setAutoPlayNextEpisode(it) },
                 onSelectTheme = { viewModel.setThemeId(it) },
                 onSaveTmdbApiKey = { viewModel.setTmdbApiKey(it) },
                 onSetAutoSyncPlaylist = { enabled, hrs -> viewModel.setAutoSyncPlaylist(enabled, hrs) },

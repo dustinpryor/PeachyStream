@@ -27,6 +27,7 @@ data class PlayerSettings(
     val liveViewMode: String = "CARDS", // "CARDS" or "GRID"
     val skipDbEnabled: Boolean = true,
     val autoSkipSegments: Boolean = false,
+    val autoPlayNextEpisode: Boolean = true,
     val liveSortOrder: String = LiveSortOrder.CHANNEL_NUMBER.key,
     val moviesSortOrder: String = VodSortOrder.NAME_ASC.key,
     val showsSortOrder: String = VodSortOrder.NAME_ASC.key
@@ -54,6 +55,7 @@ class AppPreferences(private val context: Context) {
         val LIVE_VIEW_MODE = stringPreferencesKey("live_view_mode")
         val SKIP_DB_ENABLED = booleanPreferencesKey("skip_db_enabled")
         val AUTO_SKIP_SEGMENTS = booleanPreferencesKey("auto_skip_segments")
+        val AUTO_PLAY_NEXT_EPISODE = booleanPreferencesKey("auto_play_next_episode")
         val LIVE_SORT_ORDER = stringPreferencesKey("live_sort_order")
         val MOVIES_SORT_ORDER = stringPreferencesKey("movies_sort_order")
         val SHOWS_SORT_ORDER = stringPreferencesKey("shows_sort_order")
@@ -77,6 +79,7 @@ class AppPreferences(private val context: Context) {
             liveViewMode = prefs[Keys.LIVE_VIEW_MODE] ?: "CARDS",
             skipDbEnabled = prefs[Keys.SKIP_DB_ENABLED] ?: true,
             autoSkipSegments = prefs[Keys.AUTO_SKIP_SEGMENTS] ?: false,
+            autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT_EPISODE] ?: true,
             liveSortOrder = LiveSortOrder.fromKey(prefs[Keys.LIVE_SORT_ORDER]).key,
             moviesSortOrder = VodSortOrder.fromKey(prefs[Keys.MOVIES_SORT_ORDER]).key,
             showsSortOrder = VodSortOrder.fromKey(prefs[Keys.SHOWS_SORT_ORDER]).key
@@ -142,6 +145,10 @@ class AppPreferences(private val context: Context) {
         context.settingsDataStore.edit { it[Keys.AUTO_SKIP_SEGMENTS] = enabled }
     }
 
+    suspend fun setAutoPlayNextEpisode(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.AUTO_PLAY_NEXT_EPISODE] = enabled }
+    }
+
     suspend fun setLiveSortOrder(order: LiveSortOrder) {
         context.settingsDataStore.edit { it[Keys.LIVE_SORT_ORDER] = order.key }
     }
@@ -172,6 +179,7 @@ class AppPreferences(private val context: Context) {
             prefs[Keys.LIVE_VIEW_MODE] = if (settings.liveViewMode.equals("GRID", ignoreCase = true)) "GRID" else "CARDS"
             prefs[Keys.SKIP_DB_ENABLED] = settings.skipDbEnabled
             prefs[Keys.AUTO_SKIP_SEGMENTS] = settings.autoSkipSegments
+            prefs[Keys.AUTO_PLAY_NEXT_EPISODE] = settings.autoPlayNextEpisode
             prefs[Keys.LIVE_SORT_ORDER] = LiveSortOrder.fromKey(settings.liveSortOrder).key
             prefs[Keys.MOVIES_SORT_ORDER] = VodSortOrder.fromKey(settings.moviesSortOrder).key
             prefs[Keys.SHOWS_SORT_ORDER] = VodSortOrder.fromKey(settings.showsSortOrder).key

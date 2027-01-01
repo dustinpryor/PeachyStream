@@ -208,4 +208,34 @@ class AudioTrackSelectorHelperTest {
             AudioTrackSelectorHelper.formatTrackLabel(adTrack)
         )
     }
+
+    @Test
+    fun prefersEnglishPrimaryOverSpanishSapOnLiveBroadcast() {
+        val liveTracks = listOf(
+            AudioTrackCandidate(
+                groupIndex = 0,
+                trackIndex = 0,
+                language = "esp",
+                label = "SAP",
+                mimeType = MimeTypes.AUDIO_AAC,
+                channelCount = 2,
+                isSupported = true,
+                isSelected = true
+            ),
+            AudioTrackCandidate(
+                groupIndex = 1,
+                trackIndex = 0,
+                language = "eng",
+                label = null,
+                mimeType = MimeTypes.AUDIO_AC3,
+                channelCount = 6,
+                isSupported = true
+            )
+        )
+
+        val best = AudioTrackSelectorHelper.pickBestAudioTrack(liveTracks)
+        assertNotNull(best)
+        assertEquals(1, best!!.groupIndex)
+        assertEquals("Spanish", AudioTrackSelectorHelper.friendlyLanguageName("esp"))
+    }
 }

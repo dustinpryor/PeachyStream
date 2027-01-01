@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -102,12 +103,17 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.peachystream.iptv.PeachyStreamApp
 import com.peachystream.iptv.data.local.ChannelEntity
+import com.peachystream.iptv.data.local.SeriesEpisodeEntity
 import com.peachystream.iptv.data.remote.SkipSegment
 import com.peachystream.iptv.data.remote.SkipSegmentType
 import com.peachystream.iptv.data.remote.SkipSegmentsResult
@@ -151,7 +157,8 @@ class PlayerActivity : ComponentActivity() {
     private var subtitleTracks by mutableStateOf<List<TrackOption>>(emptyList())
     private var subtitlesDisabled by mutableStateOf(false)
     private var userSelectedAudioTrack = false
-    private var autoSelectedAudioForCurrentStream = false
+    private var lastAutoEvaluatedAudioSignature: String = ""
+    private var hlsMediaSourceFactory: HlsMediaSource.Factory? = null
     private var liveChannels by mutableStateOf<List<ChannelEntity>>(emptyList())
     private var activeChannelIndex by mutableIntStateOf(-1)
     private var showChannelDrawer by mutableStateOf(false)
@@ -159,9 +166,10 @@ class PlayerActivity : ComponentActivity() {
     private var activeThemeId by mutableStateOf("PEACH_GLOW")
     private var autoPipEnabled = true
 
-    // SkipDB intro/recap/credits/preview state
+    // SkipDB intro/recap/credits/preview & auto-next episode state
     private var skipDbEnabled by mutableStateOf(true)
     private var autoSkipSegments by mutableStateOf(false)
+    private var autoPlayNextEpisode by mutableStateOf(true)
     private var settingsLoaded by mutableStateOf(false)
     private var tmdbApiKey: String = ""
     private var skipLookupTriggered = false
@@ -169,11 +177,17 @@ class PlayerActivity : ComponentActivity() {
     private var dismissedSkipTypes by mutableStateOf<Set<SkipSegmentType>>(emptySet())
     private var autoSkippedTypes by mutableStateOf<Set<SkipSegmentType>>(emptySet())
     private var skipToastMessage by mutableStateOf<String?>(null)
+    private var resumedFromBannerMs by mutableLongStateOf(0L)
+    private var episodePlaybackKey by mutableIntStateOf(0)
+    private var seriesEpisodes: List<SeriesEpisodeEntity> = emptyList()
+    private var nextEpisode by mutableStateOf<SeriesEpisodeEntity?>(null)
+    private var transitioningToNextEpisode = false
 
     private var vodId: Long = -1L
     private var episodeId: Long = -1L
     private var seriesId: Long = -1L
     private var initialResumeMs: Long = 0L
+    private var startFromBeginningRequested: Boolean = false
     private var mediaTitle: String = ""
     private var mediaYear: String = ""
     private var isSeriesVod: Boolean = false
@@ -198,7 +212,11 @@ class PlayerActivity : ComponentActivity() {
         vodId = intent.getLongExtra(EXTRA_VOD_ID, -1L)
         episodeId = intent.getLongExtra(EXTRA_EPISODE_ID, -1L)
         seriesId = intent.getLongExtra(EXTRA_SERIES_ID, -1L)
-        initialResumeMs = intent.getLongExtra(EXTRA_RESUME_MS, 0L)
+        startFromBeginningRequested = intent.getBooleanExtra(EXTRA_START_FROM_BEGINNING, false)
+        initialResumeMs = if (startFromBeginningRequested) 0L else intent.getLongExtra(EXTRA_RESUME_MS, 0L)
+        if (!isLiveStream && !isCatchupStream && initialResumeMs >= VodResumeHelper.MIN_RESUME_MS) {
+            resumedFromBannerMs = initialResumeMs
+        }
         mediaTitle = intent.getStringExtra(EXTRA_MEDIA_TITLE).orEmpty().ifBlank { currentTitle }
         mediaYear = intent.getStringExtra(EXTRA_MEDIA_YEAR).orEmpty()
         isSeriesVod = intent.getBooleanExtra(EXTRA_IS_SERIES, seriesId > 0L)
@@ -215,6 +233,7 @@ class PlayerActivity : ComponentActivity() {
             activeThemeId = settings.themeId
             skipDbEnabled = settings.skipDbEnabled
             autoSkipSegments = settings.autoSkipSegments
+            autoPlayNextEpisode = settings.autoPlayNextEpisode
             tmdbApiKey = settings.tmdbApiKey
             settingsLoaded = true
             updatePipParams()
@@ -239,6 +258,25 @@ class PlayerActivity : ComponentActivity() {
                 if (targetVodId > 0L) {
                     container.repository.markVodWatched(targetVodId)
                 }
+                if (startFromBeginningRequested) {
+                    if (episodeId > 0L && seriesId > 0L) {
+                        container.repository.saveEpisodeProgress(episodeId, seriesId, 0L, 0L)
+                    } else if (vodId > 0L) {
+                        container.repository.saveVodProgress(vodId, 0L, 0L)
+                    }
+                }
+                if (isSeriesVod && seriesId > 0L) {
+                    val eps = runCatching {
+                        container.database.episodeDao().getEpisodesSnapshot(seriesId)
+                    }.getOrDefault(emptyList())
+                    seriesEpisodes = eps
+                    nextEpisode = EpisodeQueueHelper.findNextEpisode(
+                        episodes = eps,
+                        currentEpisodeId = episodeId,
+                        currentSeason = seasonNumber,
+                        currentEpisodeNumber = episodeNumber
+                    )
+                }
             }
         }
 
@@ -258,6 +296,17 @@ class PlayerActivity : ComponentActivity() {
         val dataSourceFactory = OkHttpDataSource.Factory(container.okHttpClient)
             .setUserAgent(userAgent?.takeIf { it.isNotBlank() } ?: "PeachyStream/1.0 (Android; IPTV)")
             .setDefaultRequestProperties(headers)
+
+        // Discover all embedded MPEG-TS / HLS audio PIDs (AC-3, E-AC-3, DTS, HDMV, English + SAP)
+        // even when IPTV HLS playlists omit alternate audio tracks in the manifest.
+        val tsExtractorFlags = DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS or
+            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setTsExtractorFlags(tsExtractorFlags)
+            .setConstantBitrateSeekingEnabled(true)
+        hlsMediaSourceFactory = HlsMediaSource.Factory(dataSourceFactory)
+            .setExtractorFactory(DefaultHlsExtractorFactory(tsExtractorFlags, true))
+            .setAllowChunklessPreparation(false)
 
         // Enable bundled FFmpeg software audio decoding (AC-3, E-AC-3, Atmos/JOC, DTS, TrueHD, MP2, etc.)
         // while keeping native hardware video decoding untouched and falling back cleanly on codec errors.
@@ -283,7 +332,7 @@ class PlayerActivity : ComponentActivity() {
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setTrackSelector(trackSelector)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
             .build()
         exoPlayer = player
 
@@ -298,6 +347,14 @@ class PlayerActivity : ComponentActivity() {
                 if (playbackState == Player.STATE_READY) {
                     errorText = null
                     durationMs = player.duration.coerceAtLeast(0L)
+                    transitioningToNextEpisode = false
+                } else if (playbackState == Player.STATE_ENDED) {
+                    val upcoming = nextEpisode
+                    if (isSeriesVod && autoPlayNextEpisode && upcoming != null && !transitioningToNextEpisode) {
+                        transitioningToNextEpisode = true
+                        markCurrentEpisodeCompleted()
+                        playNextEpisode(upcoming)
+                    }
                 }
             }
 
@@ -343,7 +400,7 @@ class PlayerActivity : ComponentActivity() {
                 }
 
                 // Fetch SkipDB timestamps once settings and stream duration are ready (or after a short fallback)
-                LaunchedEffect(settingsLoaded, skipDbEnabled, durationMs, isLiveStream, isCatchupStream) {
+                LaunchedEffect(settingsLoaded, skipDbEnabled, durationMs, isLiveStream, isCatchupStream, episodePlaybackKey) {
                     if (settingsLoaded && skipDbEnabled && !isLiveStream && !isCatchupStream && !skipLookupTriggered && mediaTitle.isNotBlank()) {
                         if (durationMs <= 0L) {
                             delay(2_500L)
@@ -363,6 +420,14 @@ class PlayerActivity : ComponentActivity() {
                             }.getOrNull()
                             skipSegmentsResult = result
                         }
+                    }
+                }
+
+                // Auto-hide the "Resumed at MM:SS • Start Over" pill after 6.5 seconds
+                LaunchedEffect(resumedFromBannerMs, episodePlaybackKey) {
+                    if (resumedFromBannerMs > 0L) {
+                        delay(6_500L)
+                        resumedFromBannerMs = 0L
                     }
                 }
 
@@ -401,7 +466,7 @@ class PlayerActivity : ComponentActivity() {
                 }
 
                 // Periodically save VOD / episode resume progress every 10 seconds
-                LaunchedEffect(isLiveStream, vodId, episodeId) {
+                LaunchedEffect(isLiveStream, vodId, episodeId, episodePlaybackKey) {
                     if (!isLiveStream && (vodId > 0L || episodeId > 0L)) {
                         while (true) {
                             delay(10_000)
@@ -409,6 +474,8 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
                 }
+
+                val nextEpLabel = nextEpisode?.let { "S%02dE%02d".format(it.seasonNumber, it.episodeNumber) }
 
                 PlayerScreenContent(
                     player = player,
@@ -431,8 +498,19 @@ class PlayerActivity : ComponentActivity() {
                     activeChannelIndex = activeChannelIndex,
                     activeSkipSegment = activeSkipSegment,
                     skipToastMessage = skipToastMessage,
+                    resumedFromBannerMs = resumedFromBannerMs,
+                    nextEpisodeLabel = nextEpLabel,
+                    autoPlayNextEpisode = autoPlayNextEpisode,
                     onSkipSegment = { seg -> performSkipSegment(seg) },
                     onDismissSkipSegment = { seg -> dismissedSkipTypes = dismissedSkipTypes + seg.type },
+                    onStartOver = { restartVodFromBeginning() },
+                    onDismissResumeBanner = { resumedFromBannerMs = 0L },
+                    onPlayNextEpisode = {
+                        nextEpisode?.let { upcoming ->
+                            markCurrentEpisodeCompleted()
+                            playNextEpisode(upcoming)
+                        }
+                    },
                     onToggleControls = { showControls = !showControls },
                     onBack = { finish() },
                     onPlayPause = {
@@ -511,13 +589,18 @@ class PlayerActivity : ComponentActivity() {
         isBuffering = true
         errorText = null
         userSelectedAudioTrack = false
-        autoSelectedAudioForCurrentStream = false
+        lastAutoEvaluatedAudioSignature = ""
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .build()
         val mediaItem = MediaItem.fromUri(url)
-        player.setMediaItem(mediaItem)
+        val hlsFactory = hlsMediaSourceFactory
+        if (hlsFactory != null && url.contains(".m3u8", ignoreCase = true)) {
+            player.setMediaSource(hlsFactory.createMediaSource(mediaItem))
+        } else {
+            player.setMediaItem(mediaItem)
+        }
         if (startPositionMs > 0L) {
             player.seekTo(startPositionMs)
         }
@@ -610,13 +693,17 @@ class PlayerActivity : ComponentActivity() {
         audioTracks = audios
         subtitleTracks = subs
 
-        // Automatically ensure the best supported primary English / default audio track is active
-        // (avoids Audio Description, Commentary, or foreign fallback tracks on multi-track VOD files).
-        if (!userSelectedAudioTrack && !autoSelectedAudioForCurrentStream && audioCandidates.isNotEmpty()) {
-            val best = AudioTrackSelectorHelper.pickBestAudioTrack(audioCandidates.map { it.first })
-            if (best != null) {
-                autoSelectedAudioForCurrentStream = true
-                if (!best.isSelected) {
+        // Automatically ensure the best supported primary English / default audio track is active.
+        // Re-evaluates whenever the discovered audio track set changes (e.g. late-arriving AC-3 English
+        // PIDs in live MPEG-TS / HLS broadcasts), unless the user manually picked a track.
+        if (!userSelectedAudioTrack && audioCandidates.isNotEmpty()) {
+            val signature = audioCandidates.joinToString("|") { (c, _) ->
+                "${c.groupIndex}:${c.trackIndex}:${c.language}:${c.label}:${c.mimeType}:${c.channelCount}:${c.isSupported}"
+            }
+            if (signature != lastAutoEvaluatedAudioSignature) {
+                lastAutoEvaluatedAudioSignature = signature
+                val best = AudioTrackSelectorHelper.pickBestAudioTrack(audioCandidates.map { it.first })
+                if (best != null && !best.isSelected) {
                     val targetGroup = audioCandidates.firstOrNull {
                         it.first.groupIndex == best.groupIndex && it.first.trackIndex == best.trackIndex
                     }?.second
@@ -746,12 +833,88 @@ class PlayerActivity : ComponentActivity() {
 
     private fun performSkipSegment(segment: SkipSegment) {
         val player = exoPlayer ?: return
+        val upcoming = nextEpisode
+        if (segment.type == SkipSegmentType.OUTRO &&
+            isSeriesVod &&
+            autoPlayNextEpisode &&
+            upcoming != null
+        ) {
+            dismissedSkipTypes = dismissedSkipTypes + segment.type
+            markCurrentEpisodeCompleted()
+            playNextEpisode(upcoming)
+            return
+        }
         val maxTarget = if (durationMs > 1_000L) durationMs - 1_000L else segment.endMs
         val targetMs = segment.endMs.coerceAtMost(maxTarget).coerceAtLeast(0L)
         player.seekTo(targetMs)
         currentPositionMs = targetMs
         dismissedSkipTypes = dismissedSkipTypes + segment.type
         skipToastMessage = segment.type.skippedLabel
+    }
+
+    private fun restartVodFromBeginning() {
+        val player = exoPlayer ?: return
+        if (isLiveStream) return
+        resumedFromBannerMs = 0L
+        dismissedSkipTypes = emptySet()
+        autoSkippedTypes = emptySet()
+        player.seekTo(0L)
+        currentPositionMs = 0L
+        if (!player.isPlaying) {
+            player.play()
+        }
+        skipToastMessage = "Started over from beginning"
+        val repo = (application as PeachyStreamApp).container.repository
+        val dur = player.duration.coerceAtLeast(0L)
+        lifecycleScope.launch {
+            if (episodeId > 0L && seriesId > 0L) {
+                repo.saveEpisodeProgress(episodeId, seriesId, 0L, dur)
+            } else if (vodId > 0L) {
+                repo.saveVodProgress(vodId, 0L, dur)
+            }
+        }
+    }
+
+    private fun markCurrentEpisodeCompleted() {
+        if (!isSeriesVod || episodeId <= 0L || seriesId <= 0L) return
+        val repo = (application as PeachyStreamApp).container.repository
+        val dur = (exoPlayer?.duration ?: durationMs).coerceAtLeast(0L)
+        val finishedEpId = episodeId
+        val finishedSeriesId = seriesId
+        lifecycleScope.launch {
+            if (dur > 0L) {
+                repo.saveEpisodeProgress(finishedEpId, finishedSeriesId, dur, dur)
+            }
+        }
+    }
+
+    private fun playNextEpisode(next: SeriesEpisodeEntity) {
+        if (next.streamUrl.isBlank()) return
+        val code = "S%02dE%02d".format(next.seasonNumber, next.episodeNumber)
+        val resumeMs = VodResumeHelper.effectiveResumeMs(next.resumePositionMs, next.durationMs)
+        episodeId = next.id
+        seasonNumber = next.seasonNumber
+        episodeNumber = next.episodeNumber
+        currentTitle = "$mediaTitle • $code"
+        currentSubtitle = next.title
+        currentStreamUrl = next.streamUrl
+        initialResumeMs = resumeMs
+        resumedFromBannerMs = if (resumeMs >= VodResumeHelper.MIN_RESUME_MS) resumeMs else 0L
+        currentPositionMs = resumeMs
+        durationMs = 0L
+        skipLookupTriggered = false
+        skipSegmentsResult = null
+        dismissedSkipTypes = emptySet()
+        autoSkippedTypes = emptySet()
+        nextEpisode = EpisodeQueueHelper.findNextEpisode(
+            episodes = seriesEpisodes,
+            currentEpisodeId = next.id,
+            currentSeason = next.seasonNumber,
+            currentEpisodeNumber = next.episodeNumber
+        )
+        episodePlaybackKey++
+        skipToastMessage = "Up Next: $code"
+        playMedia(next.streamUrl, startPositionMs = resumeMs)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -876,6 +1039,7 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_EPISODE_ID = "extra_episode_id"
         private const val EXTRA_SERIES_ID = "extra_series_id"
         private const val EXTRA_RESUME_MS = "extra_resume_ms"
+        private const val EXTRA_START_FROM_BEGINNING = "extra_start_from_beginning"
         private const val EXTRA_USER_AGENT = "extra_user_agent"
         private const val EXTRA_REFERRER = "extra_referrer"
         private const val EXTRA_MEDIA_TITLE = "extra_media_title"
@@ -927,6 +1091,7 @@ class PlayerActivity : ComponentActivity() {
             episodeId: Long = -1L,
             seriesId: Long = -1L,
             resumeMs: Long = 0L,
+            startFromBeginning: Boolean = false,
             mediaTitle: String = title,
             mediaYear: String = "",
             isSeries: Boolean = seriesId > 0L,
@@ -942,7 +1107,8 @@ class PlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_VOD_ID, vodId)
                 putExtra(EXTRA_EPISODE_ID, episodeId)
                 putExtra(EXTRA_SERIES_ID, seriesId)
-                putExtra(EXTRA_RESUME_MS, resumeMs)
+                putExtra(EXTRA_RESUME_MS, if (startFromBeginning) 0L else resumeMs)
+                putExtra(EXTRA_START_FROM_BEGINNING, startFromBeginning)
                 putExtra(EXTRA_MEDIA_TITLE, mediaTitle)
                 putExtra(EXTRA_MEDIA_YEAR, mediaYear)
                 putExtra(EXTRA_IS_SERIES, isSeries)
@@ -976,8 +1142,14 @@ private fun PlayerScreenContent(
     activeChannelIndex: Int,
     activeSkipSegment: SkipSegment? = null,
     skipToastMessage: String? = null,
+    resumedFromBannerMs: Long = 0L,
+    nextEpisodeLabel: String? = null,
+    autoPlayNextEpisode: Boolean = true,
     onSkipSegment: (SkipSegment) -> Unit = {},
     onDismissSkipSegment: (SkipSegment) -> Unit = {},
+    onStartOver: () -> Unit = {},
+    onDismissResumeBanner: () -> Unit = {},
+    onPlayNextEpisode: () -> Unit = {},
     onToggleControls: () -> Unit,
     onBack: () -> Unit,
     onPlayPause: () -> Unit,
@@ -1133,6 +1305,16 @@ private fun PlayerScreenContent(
                             Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Channels", tint = Color.White)
                         }
                     }
+                    if (!isLive && !isCatchup) {
+                        IconButton(onClick = onStartOver) {
+                            Icon(Icons.Filled.Replay, contentDescription = "Start Over", tint = Color.White)
+                        }
+                        if (nextEpisodeLabel != null) {
+                            IconButton(onClick = onPlayNextEpisode) {
+                                Icon(Icons.Filled.SkipNext, contentDescription = "Next Episode ($nextEpisodeLabel)", tint = Color.White)
+                            }
+                        }
+                    }
                     IconButton(onClick = onOpenAudioDialog) {
                         Icon(Icons.Filled.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White)
                     }
@@ -1274,7 +1456,73 @@ private fun PlayerScreenContent(
             }
         }
 
-        // SkipDB Floating Skip Button (Intro / Recap / Credits / Preview)
+        // Brief "Resumed at MM:SS • Start Over" pill when VOD auto-resumes from where user left off
+        AnimatedVisibility(
+            visible = resumedFromBannerMs >= VodResumeHelper.MIN_RESUME_MS && !isLive && !isCatchup && !isInPip && !showChannelDrawer,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 24.dp, bottom = if (showControls) 104.dp else 28.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xE816131A),
+                border = BorderStroke(1.2.dp, PeachyColors.PeachSoft.copy(alpha = 0.7f)),
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                ) {
+                    Text(
+                        text = "Resumed at ${formatMs(resumedFromBannerMs)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = PeachyColors.PeachPrimary.copy(alpha = 0.22f),
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onStartOver)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Replay,
+                                contentDescription = "Start Over",
+                                tint = PeachyColors.PeachPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Start Over",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = PeachyColors.PeachPrimary
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismissResumeBanner,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Dismiss",
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // SkipDB Floating Skip Button (Intro / Recap / Credits -> Next Episode / Preview)
         AnimatedVisibility(
             visible = activeSkipSegment != null && !isInPip && !showChannelDrawer,
             enter = fadeIn(),
@@ -1284,6 +1532,14 @@ private fun PlayerScreenContent(
                 .padding(end = 24.dp, bottom = if (showControls) 104.dp else 28.dp)
         ) {
             activeSkipSegment?.let { seg ->
+                val isNextEpCreditsSkip = seg.type == SkipSegmentType.OUTRO &&
+                    autoPlayNextEpisode &&
+                    nextEpisodeLabel != null
+                val buttonText = if (isNextEpCreditsSkip) {
+                    "Next: $nextEpisodeLabel"
+                } else {
+                    seg.type.buttonLabel
+                }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xE816131A),
@@ -1303,14 +1559,14 @@ private fun PlayerScreenContent(
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.FastForward,
-                                contentDescription = seg.type.buttonLabel,
+                                imageVector = if (isNextEpCreditsSkip) Icons.Filled.SkipNext else Icons.Filled.FastForward,
+                                contentDescription = buttonText,
                                 tint = PeachyColors.PeachPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = seg.type.buttonLabel,
+                                text = buttonText,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White

@@ -221,7 +221,12 @@ fun VodQuickActionsDialog(
     onDismiss: () -> Unit
 ) {
     val isMovie = item.vodType == VodType.MOVIE.name
-    val canResume = isMovie && item.resumePositionMs > 5_000L
+    val resumeMs = if (isMovie) {
+        com.peachystream.iptv.player.VodResumeHelper.effectiveResumeMs(item.resumePositionMs, item.durationMs)
+    } else {
+        0L
+    }
+    val canResume = resumeMs > 0L
     val subtitle = listOf(
         if (isMovie) "Movie" else "TV Show",
         item.releaseYear,
@@ -242,7 +247,11 @@ fun VodQuickActionsDialog(
             add(
                 QuickActionOption(
                     id = "play_movie",
-                    label = if (canResume) "Resume Movie" else "Play Now",
+                    label = if (canResume) {
+                        "Resume Movie (${com.peachystream.iptv.player.VodResumeHelper.formatTimestamp(resumeMs)})"
+                    } else {
+                        "Play Now"
+                    },
                     icon = Icons.Filled.PlayArrow,
                     tint = PeachyColors.PeachPrimary,
                     onClick = { onPlayMovie(false) }
@@ -252,7 +261,7 @@ fun VodQuickActionsDialog(
                 add(
                     QuickActionOption(
                         id = "restart_movie",
-                        label = "Start From Beginning",
+                        label = "Start Over from Beginning",
                         icon = Icons.Filled.Replay,
                         tint = PeachyColors.PeachSoft,
                         onClick = { onPlayMovie(true) }
@@ -286,6 +295,52 @@ fun VodQuickActionsDialog(
     QuickActionMenuDialog(
         title = item.name,
         subtitle = subtitle,
+        options = options,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun EpisodeQuickActionsDialog(
+    episodeTitle: String,
+    seasonEpisodeCode: String,
+    resumePositionMs: Long,
+    durationMs: Long,
+    onResume: () -> Unit,
+    onStartOver: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val resumeMs = com.peachystream.iptv.player.VodResumeHelper.effectiveResumeMs(resumePositionMs, durationMs)
+    val canResume = resumeMs > 0L
+    val options = buildList {
+        add(
+            QuickActionOption(
+                id = "play_episode",
+                label = if (canResume) {
+                    "Resume at ${com.peachystream.iptv.player.VodResumeHelper.formatTimestamp(resumeMs)}"
+                } else {
+                    "Play Episode"
+                },
+                icon = Icons.Filled.PlayArrow,
+                tint = PeachyColors.PeachPrimary,
+                onClick = onResume
+            )
+        )
+        add(
+            QuickActionOption(
+                id = "restart_episode",
+                label = "Start Over from Beginning",
+                supportingText = "Play from 00:00",
+                icon = Icons.Filled.Replay,
+                tint = PeachyColors.PeachSoft,
+                onClick = onStartOver
+            )
+        )
+    }
+
+    QuickActionMenuDialog(
+        title = "$seasonEpisodeCode • $episodeTitle",
+        subtitle = if (canResume) "Continue watching or start over" else "Episode playback",
         options = options,
         onDismiss = onDismiss
     )

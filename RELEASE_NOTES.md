@@ -1,23 +1,19 @@
-## What's New in PeachyStream v1.0.13
+## What's New in PeachyStream v1.0.14
 
-### VOD Audio Decoding & Smart English Track Selection
-- **Built-in FFmpeg Software Audio Decoder**: Added the Media3 FFmpeg audio extension so VOD shows & movies with **Dolby Digital (AC-3), Dolby Digital+ (E-AC-3), Dolby Atmos (E-AC-3 JOC), DTS, DTS-HD, TrueHD, MP2, FLAC, Opus, and Vorbis** audio play reliably on phones, tablets, and Android TV without missing-codec fallbacks.
-- **Automatic Main English Audio Selection**: The player now prioritizes playable **Main English** audio tracks and automatically avoids falling back to Audio Description (AD), Director's Commentary, or foreign-language dubs on multi-track MKV/MP4 files.
-- **Upgraded Audio & Subtitle Track Picker**: Scrollable track list showing clear Language, Codec (Dolby Digital+, AC-3, DTS, AAC, etc.), Channel Layout (Stereo, 5.1, 7.1), and Default / Audio Description badges.
+### Live TV Multi-Track English Audio Discovery & SAP Fix
+- **Full MPEG-TS & HLS Audio Track Discovery**: Disabled chunkless HLS preparation and enabled full MPEG-TS HDMV/AC-3/DTS audio PID discovery so embedded **English AC-3 / E-AC-3** tracks on Live TV channels are always discovered and exposed in the Audio Tracks menu (even when an IPTV server's HLS manifest omits them).
+- **Dynamic English Selection Over Spanish / SAP**: Live streams now automatically re-evaluate audio tracks as broadcast PMT updates arrive, switching away from Spanish / SAP secondary audio tracks to the primary English audio track automatically.
 
-### Picture-in-Picture (PiP) Playback Fix
-- **Continuous PiP Playback**: Fixed an issue where switching to Picture-in-Picture paused playback until returning to fullscreen.
-- **Android 12+ Seamless PiP & Floating Controls**: Added smooth auto-enter PiP on gesture-home and a working Play/Pause button right inside the floating PiP window.
+### Default VOD Resume + Start Over Everywhere
+- **Resume by Default**: Tapping any movie or show episode resumes where you left off automatically (and finished titles at ≥95% watched automatically start fresh).
+- **Start Over Anytime**: Added **Start Over** options across Movie details, a new **Resume / Start Over** header CTA on TV Shows, per-episode **Restart** buttons & progress bars, press-and-hold episode quick actions, a **Replay (Start Over)** button in the player top bar, and a 6.5-second **"Resumed at MM:SS • Start Over"** floating pill right after playback resumes.
 
-### Per-Tab Custom Sorting
-- **Sort Live TV, Movies & Shows Independently**: Tap the new **Sort** button in the Live TV, Movies, or Shows header to sort by Channel Number, A–Z, Z–A, Release Date (Newest/Oldest), Recently Added, Highest Rated, Favorites First, or Recently Watched. Every tab remembers your preference automatically.
-
-### Full App Backup & Restore (Transfer Between Devices)
-- **Export Everything to One File**: Back up all playlist profiles & credentials, theme, TMDB API key, auto-sync schedules, SkipDB toggles, per-tab sort orders, Sports Hub preferences, hidden categories, Live/VOD favorites, watch history, resume points, and pinned sports channels from **Profiles & Settings → Backup & Restore**.
-- **Import on Any Device (Including New Setup)**: Restore your full backup from Settings or tap **Restore from PeachyStream Backup File** directly on the initial Login screen — profiles sync automatically and re-attach all favorites, watch history, episode progress, and sports pins.
+### Auto-Play Next Episode & Skip End Credits Auto-Next
+- **Seamless Binge Watching**: When a show episode finishes—or when you tap **Skip Credits / Next Episode** via SkipDB—PeachyStream automatically starts the next episode (including cross-season transitions like S01 finale → S02E01).
+- **Settings Toggle & Backup Support**: Toggle **Auto-Play Next Episode** anytime in **Profiles & Settings → Player Preferences** (also included in Full App Backups).
 
 ---
 
 ### Install / Update
 - **In-App Updater**: Open **Profiles & Settings → App Updates** (or tap the update prompt on launch) to download and install directly over v1.0.11+ with the permanent release signature.
-- **Android TV / Fire TV**: Install via Downloader code **`3798495`** or download `PeachyStream-v1.0.13.apk` from Assets below.
+- **Android TV / Fire TV**: Install via Downloader code **`3798495`** or download `PeachyStream-v1.0.14.apk` from Assets below.

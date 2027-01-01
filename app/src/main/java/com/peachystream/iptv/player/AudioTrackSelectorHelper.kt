@@ -26,7 +26,7 @@ data class AudioTrackCandidate(
 object AudioTrackSelectorHelper {
 
     private val NON_MAIN_LABEL_REGEX = Regex(
-        pattern = """\b(ad|audio\s*description|descriptive|visually\s*impaired|vision\s*impaired|commentary|director'?s?\s*commentary|narration|narrator|karaoke|isolated\s*score|music\s*only)\b""",
+        pattern = """\b(ad|sap|secondary\s*audio|audio\s*description|descriptive|visually\s*impaired|vision\s*impaired|commentary|director'?s?\s*commentary|narration|narrator|karaoke|isolated\s*score|music\s*only)\b""",
         option = RegexOption.IGNORE_CASE
     )
 
@@ -36,7 +36,7 @@ object AudioTrackSelectorHelper {
     )
 
     private val FOREIGN_LABEL_REGEX = Regex(
-        pattern = """\b(spanish|espa[nñ]ol|castellano|latino|french|fran[cç]ais|german|deutsch|russian|русский|italian|italiano|portuguese|portugu[eê]s|hindi|japanese|korean|chinese|mandarin|cantonese|polish|polski|turkish|t[uü]rk[cç]e|arabic|dutch|nederlands|swedish|svenska|norwegian|danish|finnish|czech|hungarian|greek|romanian|ukrainian|thai|vietnamese|indonesian|hebrew|farsi|persian)\b""",
+        pattern = """\b(spanish|espa[nñ]ol|esp|castellano|latino|french|fran[cç]ais|german|deutsch|russian|русский|italian|italiano|portuguese|portugu[eê]s|hindi|japanese|korean|chinese|mandarin|cantonese|polish|polski|turkish|t[uü]rk[cç]e|arabic|dutch|nederlands|swedish|svenska|norwegian|danish|finnish|czech|hungarian|greek|romanian|ukrainian|thai|vietnamese|indonesian|hebrew|farsi|persian)\b""",
         option = RegexOption.IGNORE_CASE
     )
 
@@ -116,7 +116,7 @@ object AudioTrackSelectorHelper {
         return when (norm) {
             "", "und", "unknown", "mul", "zxx" -> "Original"
             "en", "eng" -> "English"
-            "es", "spa" -> "Spanish"
+            "es", "spa", "esp" -> "Spanish"
             "fr", "fra", "fre" -> "French"
             "de", "deu", "ger" -> "German"
             "it", "ita" -> "Italian"
@@ -240,10 +240,11 @@ object AudioTrackSelectorHelper {
             else -> 100
         }
 
-        // Mild channel layout preference: Stereo (2ch) and 5.1 (6ch) are standard TV/VOD layouts
+        // Mild channel layout preference: 5.1 primary broadcast/VOD slightly ahead of stereo/7.1
         score += when (candidate.channelCount) {
-            2, 6 -> 180
-            8 -> 120
+            6 -> 210
+            2 -> 180
+            8 -> 140
             1 -> 40
             else -> 0
         }

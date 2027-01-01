@@ -1215,6 +1215,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { prefs.setAutoSkipSegments(enabled) }
     }
 
+    fun setAutoPlayNextEpisode(enabled: Boolean) {
+        viewModelScope.launch { prefs.setAutoPlayNextEpisode(enabled) }
+    }
+
     fun setCategoryHidden(scope: CategoryScope, categoryName: String, hidden: Boolean) {
         val id = activeProfile.value?.id ?: return
         viewModelScope.launch {

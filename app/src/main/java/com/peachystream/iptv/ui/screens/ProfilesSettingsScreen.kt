@@ -133,6 +133,7 @@ fun ProfilesSettingsScreen(
     onSetHardwareDecoder: (Boolean) -> Unit,
     onSetSkipDbEnabled: (Boolean) -> Unit = {},
     onSetAutoSkipSegments: (Boolean) -> Unit = {},
+    onSetAutoPlayNextEpisode: (Boolean) -> Unit = {},
     onSelectTheme: (String) -> Unit,
     onSaveTmdbApiKey: (String) -> Unit = {},
     onSetAutoSyncPlaylist: (enabled: Boolean, intervalHours: Int) -> Unit = { _, _ -> },
@@ -940,6 +941,26 @@ fun ProfilesSettingsScreen(
                                 colors = SwitchDefaults.colors(checkedTrackColor = PeachyColors.PeachPrimary)
                             )
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-Play Next Episode", color = PeachyColors.TextPrimary)
+                            Text(
+                                "Automatically play the next episode when one finishes or when you skip end credits",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PeachyColors.TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = playerSettings.autoPlayNextEpisode,
+                            onCheckedChange = onSetAutoPlayNextEpisode,
+                            colors = SwitchDefaults.colors(checkedTrackColor = PeachyColors.PeachPrimary)
+                        )
                     }
 
                     Column {

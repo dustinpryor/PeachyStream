@@ -36,6 +36,7 @@ data class BackupPlayerSettings(
     val liveViewMode: String = "CARDS",
     val skipDbEnabled: Boolean = true,
     val autoSkipSegments: Boolean = false,
+    val autoPlayNextEpisode: Boolean = true,
     val liveSortOrder: String = LiveSortOrder.CHANNEL_NUMBER.key,
     val moviesSortOrder: String = VodSortOrder.NAME_ASC.key,
     val showsSortOrder: String = VodSortOrder.NAME_ASC.key
@@ -181,6 +182,7 @@ object AppBackupCodec {
         liveViewMode = s.liveViewMode,
         skipDbEnabled = s.skipDbEnabled,
         autoSkipSegments = s.autoSkipSegments,
+        autoPlayNextEpisode = s.autoPlayNextEpisode,
         liveSortOrder = s.liveSortOrder,
         moviesSortOrder = s.moviesSortOrder,
         showsSortOrder = s.showsSortOrder
@@ -200,6 +202,7 @@ object AppBackupCodec {
         liveViewMode = if (b.liveViewMode.equals("GRID", ignoreCase = true)) "GRID" else "CARDS",
         skipDbEnabled = b.skipDbEnabled,
         autoSkipSegments = b.autoSkipSegments,
+        autoPlayNextEpisode = b.autoPlayNextEpisode,
         liveSortOrder = LiveSortOrder.fromKey(b.liveSortOrder).key,
         moviesSortOrder = VodSortOrder.fromKey(b.moviesSortOrder).key,
         showsSortOrder = VodSortOrder.fromKey(b.showsSortOrder).key
