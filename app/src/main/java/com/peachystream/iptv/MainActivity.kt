@@ -62,6 +62,8 @@ import com.peachystream.iptv.data.local.VodType
 import com.peachystream.iptv.player.PlayerActivity
 import com.peachystream.iptv.ui.MainDestination
 import com.peachystream.iptv.ui.MainViewModel
+import com.peachystream.iptv.data.update.AppUpdateState
+import com.peachystream.iptv.ui.components.AppUpdateDialog
 import com.peachystream.iptv.ui.components.ManageCategoriesDialog
 import com.peachystream.iptv.ui.components.PeachyLogo
 import com.peachystream.iptv.ui.screens.LiveTvScreen
@@ -166,6 +168,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val syncProgressText by viewModel.syncProgressText.collectAsState()
     val parentalUnlocked by viewModel.parentalUnlocked.collectAsState()
     val statusBanner by viewModel.statusBanner.collectAsState()
+    val appUpdateState by viewModel.appUpdateState.collectAsState()
+    val updatePromptDismissed by viewModel.updatePromptDismissed.collectAsState()
 
     if (!isSessionLoaded) {
         Box(
@@ -419,6 +423,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 hiddenLiveCount = hiddenChannelCategories.size,
                 hiddenMovieCount = hiddenMovieCategories.size,
                 hiddenShowCount = hiddenShowCategories.size,
+                appUpdateState = appUpdateState,
+                onCheckForUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                onDownloadUpdate = { viewModel.downloadAppUpdate(it) },
+                onInstallUpdate = { viewModel.installReadyUpdate(context) },
                 onManageCategories = { scope -> manageCategoriesScope = scope },
                 onSwitchProfile = { viewModel.switchProfile(it) },
                 onDeleteProfile = { viewModel.deleteProfile(it) },
@@ -509,6 +517,19 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
             onShowCategories = { cats -> viewModel.unhideCategories(scope, cats) },
             onShowAll = { viewModel.unhideAllCategories(scope) },
             onDismiss = { manageCategoriesScope = null }
+        )
+    }
+
+    if (!updatePromptDismissed &&
+        (appUpdateState is AppUpdateState.UpdateAvailable ||
+            appUpdateState is AppUpdateState.Downloading ||
+            appUpdateState is AppUpdateState.ReadyToInstall)
+    ) {
+        AppUpdateDialog(
+            updateState = appUpdateState,
+            onDownloadUpdate = { viewModel.downloadAppUpdate(it) },
+            onInstallUpdate = { viewModel.installReadyUpdate(context) },
+            onDismiss = { viewModel.dismissUpdatePrompt() }
         )
     }
 }

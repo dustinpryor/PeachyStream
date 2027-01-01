@@ -9,6 +9,7 @@ import com.peachystream.iptv.data.remote.XtreamApiClient
 import com.peachystream.iptv.data.repository.IptvRepository
 import com.peachystream.iptv.data.sports.SportsFeedClient
 import com.peachystream.iptv.data.sync.BackgroundSyncScheduler
+import com.peachystream.iptv.data.update.AppUpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +34,7 @@ class AppContainer(application: Application) {
     val tmdbApiClient: TmdbApiClient = TmdbApiClient(okHttpClient)
     val repository: IptvRepository = IptvRepository(database, okHttpClient, xtreamApiClient)
     val sportsFeedClient: SportsFeedClient = SportsFeedClient(okHttpClient)
+    val appUpdateManager: AppUpdateManager = AppUpdateManager(okHttpClient)
 }
 
 class PeachyStreamApp : Application() {

@@ -40,20 +40,44 @@ class SportsFeedClient(private val okHttpClient: OkHttpClient) {
         }
     }
 
-    suspend fun fetchLeagueScoreboard(league: SportsLeague): List<SportGame> = withContext(Dispatchers.IO) {
+    suspend fun fetchLeagueScoreboard(
+        league: SportsLeague,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): List<SportGame> = withContext(Dispatchers.IO) {
         val path = league.espnPath ?: return@withContext emptyList()
-        val url = "https://site.api.espn.com/apis/site/v2/sports/$path/scoreboard"
+        val baseUrl = "https://site.api.espn.com/apis/site/v2/sports/$path/scoreboard"
+        val dateRange = SportsDateWindow.espnDateRangeParam(nowMs, timeZone)
+
+        val rangedGames = fetchAndParseUrl("$baseUrl?dates=$dateRange", league)
+        val rawGames = if (rangedGames.isNotEmpty()) {
+            rangedGames
+        } else {
+            fetchAndParseUrl(baseUrl, league)
+        }
+
+        rawGames
+            .filter { game ->
+                SportsDateWindow.isWithinAllowedWindow(game.startTimeMs, nowMs, timeZone) ||
+                    game.status == GameStatus.LIVE
+            }
+            .distinctBy { it.id }
+    }
+
+    private fun fetchAndParseUrl(url: String, league: SportsLeague): List<SportGame> {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "PeachyStream/1.0 (Android)")
             .build()
 
-        okHttpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@withContext emptyList()
-            val body = resp.body?.string().orEmpty()
-            if (body.isBlank()) return@withContext emptyList()
-            parseEspnScoreboardJson(body, league)
-        }
+        return runCatching {
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return emptyList()
+                parseEspnScoreboardJson(body, league)
+            }
+        }.getOrDefault(emptyList())
     }
 
     fun parseEspnScoreboardJson(rawJson: String, league: SportsLeague): List<SportGame> {
@@ -162,18 +186,13 @@ class SportsFeedClient(private val okHttpClient: OkHttpClient) {
         nowMs: Long = System.currentTimeMillis(),
         timeZone: TimeZone = TimeZone.getDefault()
     ): String {
-        val calNow = java.util.Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
-        val calGame = java.util.Calendar.getInstance(timeZone).apply { timeInMillis = epochMs }
-
         val timeFmt = SimpleDateFormat("h:mm a", Locale.US).apply { this.timeZone = timeZone }
         val timePart = timeFmt.format(java.util.Date(epochMs))
 
-        val sameYear = calNow.get(java.util.Calendar.YEAR) == calGame.get(java.util.Calendar.YEAR)
-        val dayDiff = calGame.get(java.util.Calendar.DAY_OF_YEAR) - calNow.get(java.util.Calendar.DAY_OF_YEAR)
-
-        return when {
-            sameYear && dayDiff == 0 -> "Today • $timePart"
-            sameYear && dayDiff == 1 -> "Tomorrow • $timePart"
+        return when (SportsDateWindow.dayOffsetForTimestamp(epochMs, nowMs, timeZone)) {
+            -1 -> "Yesterday • $timePart"
+            0 -> "Today • $timePart"
+            1 -> "Tomorrow • $timePart"
             else -> {
                 val dateFmt = SimpleDateFormat("EEE, MMM d", Locale.US).apply { this.timeZone = timeZone }
                 "${dateFmt.format(java.util.Date(epochMs))} • $timePart"

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,11 +78,15 @@ import com.peachystream.iptv.data.local.SportsHubPreferences
 import com.peachystream.iptv.data.sports.GameStatus
 import com.peachystream.iptv.data.sports.SportGameWithChannels
 import com.peachystream.iptv.data.sports.SportsChannelMatcher
+import com.peachystream.iptv.data.sports.SportsDateWindow
 import com.peachystream.iptv.data.sports.SportsHubOrganizer
 import com.peachystream.iptv.data.sports.SportsLeague
 import com.peachystream.iptv.data.sports.SportsTeamDirectory
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -102,8 +108,11 @@ fun SportsHubScreen(
     modifier: Modifier = Modifier
 ) {
     var liveOnly by remember { mutableStateOf(false) }
+    var selectedDayOffset by remember { mutableIntStateOf(0) }
     var pickingForGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
+    // Start scrolled to Yesterday (-1) so Yesterday, Today, and upcoming days are immediately visible
+    val calendarListState = rememberLazyListState(initialFirstVisibleItemIndex = 2)
 
     LaunchedEffect(Unit) {
         if (games.isEmpty() && !isRefreshing) {
@@ -118,14 +127,23 @@ fun SportsHubScreen(
         )
     }
 
-    val filteredGames = remember(games, sportsPreferences, selectedLeague, liveOnly) {
+    val dayCounts = remember(games, sportsPreferences.hiddenLeagues, selectedLeague) {
+        SportsHubOrganizer.countGamesByDayOffset(
+            games = games,
+            hiddenLeagues = sportsPreferences.hiddenLeagues,
+            selectedLeague = selectedLeague
+        )
+    }
+
+    val filteredGames = remember(games, sportsPreferences, selectedLeague, liveOnly, selectedDayOffset) {
         SportsHubOrganizer.filterAndSortGames(
             games = games,
             hiddenLeagues = sportsPreferences.hiddenLeagues,
             favoriteLeagues = sportsPreferences.favoriteLeagues,
             favoriteTeams = sportsPreferences.favoriteTeams,
             selectedLeague = selectedLeague,
-            liveOnly = liveOnly
+            liveOnly = liveOnly,
+            selectedDayOffset = if (liveOnly) null else selectedDayOffset
         )
     }
 
@@ -193,7 +211,7 @@ fun SportsHubScreen(
                 }.joinToString(" • ")
 
                 Text(
-                    text = customSummary.ifBlank { "USA & local channels matched first by name & guide" },
+                    text = customSummary.ifBlank { "Past 3 days & next 7 days • broadcast channels matched" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = PeachyColors.TextSecondary,
                     maxLines = 1,
@@ -204,7 +222,10 @@ fun SportsHubScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(
                     selected = liveOnly,
-                    onClick = { liveOnly = !liveOnly },
+                    onClick = {
+                        liveOnly = !liveOnly
+                        if (liveOnly) selectedDayOffset = 0
+                    },
                     label = { Text("Live") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = PeachyColors.LiveRed.copy(alpha = 0.22f),
@@ -244,6 +265,87 @@ fun SportsHubScreen(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        // Simple 11-day calendar strip: Past 3 days (-3..-1), Today (0), Next 7 days (+1..+7)
+        LazyRow(
+            state = calendarListState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp)
+        ) {
+            items(SportsDateWindow.ALL_DAY_OFFSETS, key = { it }) { offset ->
+                val dayMs = remember(offset) { SportsDateWindow.dayStartMs(offset) }
+                val isSelected = !liveOnly && selectedDayOffset == offset
+                val isToday = offset == 0
+                val gameCount = dayCounts[offset] ?: 0
+                val topLabel = remember(offset, dayMs) {
+                    when (offset) {
+                        -1 -> "Yest"
+                        0 -> "Today"
+                        1 -> "Tom"
+                        else -> SimpleDateFormat("EEE", Locale.US).format(Date(dayMs))
+                    }
+                }
+                val dateLabel = remember(dayMs) {
+                    SimpleDateFormat("MMM d", Locale.US).format(Date(dayMs))
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) PeachyColors.PeachPrimary else PeachyColors.SurfaceDark,
+                    border = when {
+                        isSelected -> null
+                        isToday -> BorderStroke(1.dp, PeachyColors.PeachPrimary.copy(alpha = 0.65f))
+                        else -> BorderStroke(1.dp, PeachyColors.BorderSubtle)
+                    },
+                    modifier = Modifier
+                        .width(74.dp)
+                        .tvFocusHighlight(RoundedCornerShape(14.dp))
+                        .clickable {
+                            selectedDayOffset = offset
+                            liveOnly = false
+                        }
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = topLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                isSelected -> PeachyColors.OnPrimary
+                                isToday -> PeachyColors.PeachPrimary
+                                else -> PeachyColors.TextSecondary
+                            },
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(
+                            text = dateLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSelected) PeachyColors.OnPrimary else PeachyColors.TextPrimary,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (gameCount > 0) "$gameCount" else "—",
+                            fontSize = 10.sp,
+                            fontWeight = if (gameCount > 0) FontWeight.Bold else FontWeight.Normal,
+                            color = when {
+                                isSelected -> PeachyColors.OnPrimary.copy(alpha = 0.85f)
+                                gameCount > 0 -> PeachyColors.PeachSoft
+                                else -> PeachyColors.TextSecondary.copy(alpha = 0.5f)
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -295,6 +397,15 @@ fun SportsHubScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         if (filteredGames.isEmpty()) {
+            val selectedDayTitle = remember(selectedDayOffset) {
+                when (selectedDayOffset) {
+                    -1 -> "Yesterday"
+                    0 -> "Today"
+                    1 -> "Tomorrow"
+                    else -> SimpleDateFormat("EEE, MMM d", Locale.US)
+                        .format(Date(SportsDateWindow.dayStartMs(selectedDayOffset)))
+                }
+            }
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
@@ -305,16 +416,31 @@ fun SportsHubScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = if (isRefreshing) "Loading live scoreboards..." else "No games found for this filter",
+                        text = when {
+                            isRefreshing -> "Loading scoreboards..."
+                            liveOnly -> "No live games right now"
+                            else -> "No games for $selectedDayTitle"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = PeachyColors.TextPrimary
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Adjust filters or tap the customize icon to show hidden sports.",
+                        text = "Pick another day above or adjust your sport filters.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = PeachyColors.TextSecondary
                     )
+                    if (selectedDayOffset != 0 || liveOnly) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        TextButton(
+                            onClick = {
+                                liveOnly = false
+                                selectedDayOffset = 0
+                            }
+                        ) {
+                            Text("Back to Today", color = PeachyColors.PeachPrimary)
+                        }
+                    }
                 }
             }
         } else {

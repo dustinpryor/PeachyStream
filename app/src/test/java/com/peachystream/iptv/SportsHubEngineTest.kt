@@ -225,7 +225,8 @@ class SportsHubEngineTest {
             favoriteLeagues = setOf(SportsLeague.NFL.name),
             favoriteTeams = setOf("Lakers"),
             selectedLeague = null,
-            liveOnly = false
+            liveOnly = false,
+            nowMs = now
         )
 
         assertEquals(3, result.size) // MLS hidden

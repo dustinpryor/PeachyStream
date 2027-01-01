@@ -1,6 +1,90 @@
 package com.peachystream.iptv.data.sports
 
 import com.peachystream.iptv.data.local.ChannelEntity
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Defines the Sports Hub calendar window:
+ * - Past 3 days (-3..-1) for recent games & final scores
+ * - Today (0)
+ * - Next 7 days (+1..+7) for upcoming matchups (strictly capped at 1 week ahead)
+ */
+object SportsDateWindow {
+    const val MIN_DAY_OFFSET = -3
+    const val MAX_DAY_OFFSET = 7
+    val ALL_DAY_OFFSETS: List<Int> = (MIN_DAY_OFFSET..MAX_DAY_OFFSET).toList()
+
+    fun dayStartMs(
+        dayOffset: Int,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Long {
+        val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMs
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, dayOffset)
+        }
+        return cal.timeInMillis
+    }
+
+    fun isWithinAllowedWindow(
+        epochMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Boolean {
+        val start = dayStartMs(MIN_DAY_OFFSET, nowMs, timeZone)
+        val endExclusive = dayStartMs(MAX_DAY_OFFSET + 1, nowMs, timeZone)
+        return epochMs in start until endExclusive
+    }
+
+    fun dayOffsetForTimestamp(
+        epochMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Int? {
+        val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMs
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, MIN_DAY_OFFSET)
+        }
+        var rangeStart = cal.timeInMillis
+        if (epochMs < rangeStart) return null
+
+        for (offset in MIN_DAY_OFFSET..MAX_DAY_OFFSET) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            val rangeEnd = cal.timeInMillis
+            if (epochMs >= rangeStart && epochMs < rangeEnd) {
+                return offset
+            }
+            rangeStart = rangeEnd
+        }
+        return null
+    }
+
+    /**
+     * Builds the ESPN scoreboard `dates=YYYYMMDD-YYYYMMDD` query value with a 1-day buffer on each
+     * side so UTC vs local midnight boundaries never drop a game; parsed results are then strictly
+     * filtered back to [MIN_DAY_OFFSET]..[MAX_DAY_OFFSET] in the user's local timezone.
+     */
+    fun espnDateRangeParam(
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): String {
+        val fmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { this.timeZone = timeZone }
+        val startDate = fmt.format(java.util.Date(dayStartMs(MIN_DAY_OFFSET - 1, nowMs, timeZone)))
+        val endDate = fmt.format(java.util.Date(dayStartMs(MAX_DAY_OFFSET + 1, nowMs, timeZone)))
+        return "$startDate-$endDate"
+    }
+}
 
 enum class SportsLeague(
     val displayName: String,
@@ -126,20 +210,55 @@ object SportsHubOrganizer {
             .sortedBy { if (it.name in favoriteLeagues) 0 else 1 }
     }
 
+    fun countGamesByDayOffset(
+        games: List<SportGameWithChannels>,
+        hiddenLeagues: Set<String>,
+        selectedLeague: SportsLeague?,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Map<Int, Int> {
+        val counts = mutableMapOf<Int, Int>()
+        for (item in games) {
+            if (item.game.league.name in hiddenLeagues) continue
+            if (selectedLeague != null && item.game.league != selectedLeague) continue
+            val offset = SportsDateWindow.dayOffsetForTimestamp(item.game.startTimeMs, nowMs, timeZone)
+                ?: if (item.game.status == GameStatus.LIVE) 0 else continue
+            counts[offset] = (counts[offset] ?: 0) + 1
+        }
+        return counts
+    }
+
     fun filterAndSortGames(
         games: List<SportGameWithChannels>,
         hiddenLeagues: Set<String>,
         favoriteLeagues: Set<String>,
         favoriteTeams: Set<String>,
         selectedLeague: SportsLeague?,
-        liveOnly: Boolean
+        liveOnly: Boolean,
+        selectedDayOffset: Int? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
     ): List<SportGameWithChannels> {
         return games
             .filter { item ->
                 val notHidden = item.game.league.name !in hiddenLeagues
                 val leagueOk = selectedLeague == null || item.game.league == selectedLeague
                 val liveOk = !liveOnly || item.game.status == GameStatus.LIVE
-                notHidden && leagueOk && liveOk
+                val inWindow = SportsDateWindow.isWithinAllowedWindow(
+                    item.game.startTimeMs,
+                    nowMs,
+                    timeZone
+                ) || item.game.status == GameStatus.LIVE
+                val dayOk = when {
+                    liveOnly || selectedDayOffset == null -> true
+                    selectedDayOffset == 0 && item.game.status == GameStatus.LIVE -> true
+                    else -> SportsDateWindow.dayOffsetForTimestamp(
+                        item.game.startTimeMs,
+                        nowMs,
+                        timeZone
+                    ) == selectedDayOffset
+                }
+                notHidden && leagueOk && liveOk && inWindow && dayOk
             }
             .sortedWith(
                 compareBy<SportGameWithChannels>(

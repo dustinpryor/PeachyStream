@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -52,6 +53,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -78,6 +80,8 @@ import com.peachystream.iptv.data.local.CategoryScope
 import com.peachystream.iptv.data.local.PlayerSettings
 import com.peachystream.iptv.data.local.PlaylistProfileEntity
 import com.peachystream.iptv.data.sync.BackgroundSyncScheduler
+import com.peachystream.iptv.data.update.AppUpdateInfo
+import com.peachystream.iptv.data.update.AppUpdateState
 import com.peachystream.iptv.ui.components.PeachyLogo
 import com.peachystream.iptv.ui.theme.AppThemePreset
 import com.peachystream.iptv.ui.theme.PeachyColors
@@ -98,6 +102,10 @@ fun ProfilesSettingsScreen(
     hiddenLiveCount: Int = 0,
     hiddenMovieCount: Int = 0,
     hiddenShowCount: Int = 0,
+    appUpdateState: AppUpdateState = AppUpdateState.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadUpdate: (AppUpdateInfo) -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
     onManageCategories: (CategoryScope) -> Unit = {},
     onSwitchProfile: (Long) -> Unit,
     onDeleteProfile: (Long) -> Unit,
@@ -887,6 +895,137 @@ fun ProfilesSettingsScreen(
                         modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
                     ) {
                         Text("Sign Out / Switch Account")
+                    }
+                }
+            }
+        }
+
+        // App Updates via GitHub Releases
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SystemUpdate,
+                            contentDescription = null,
+                            tint = PeachyColors.PeachPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "App Updates",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PeachyColors.TextPrimary
+                        )
+                    }
+
+                    Text(
+                        text = when (val st = appUpdateState) {
+                            is AppUpdateState.Idle ->
+                                "Installed: v${com.peachystream.iptv.BuildConfig.VERSION_NAME} (Build ${com.peachystream.iptv.BuildConfig.VERSION_CODE}). Checks GitHub Releases automatically."
+                            is AppUpdateState.Checking ->
+                                "Checking GitHub Releases for a newer version..."
+                            is AppUpdateState.UpToDate ->
+                                "You're up to date on v${st.currentVersion}!"
+                            is AppUpdateState.UpdateAvailable ->
+                                "New version available: ${st.info.tagName} (${st.info.releaseTitle})"
+                            is AppUpdateState.Downloading -> {
+                                val pct = if (st.totalBytes > 0L) "${(st.progress * 100).toInt()}%" else ""
+                                "Downloading ${st.info.tagName}... $pct".trim()
+                            }
+                            is AppUpdateState.ReadyToInstall ->
+                                "${st.info.tagName} downloaded and ready to install."
+                            is AppUpdateState.Error ->
+                                "Update check failed: ${st.message}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when (appUpdateState) {
+                            is AppUpdateState.UpdateAvailable, is AppUpdateState.ReadyToInstall -> PeachyColors.PeachPrimary
+                            is AppUpdateState.UpToDate -> PeachyColors.LiveEmerald
+                            is AppUpdateState.Error -> PeachyColors.LiveRed
+                            else -> PeachyColors.TextSecondary
+                        }
+                    )
+
+                    if (appUpdateState is AppUpdateState.Downloading) {
+                        if (appUpdateState.totalBytes > 0L) {
+                            LinearProgressIndicator(
+                                progress = { appUpdateState.progress },
+                                color = PeachyColors.PeachPrimary,
+                                trackColor = PeachyColors.SurfaceHighlight,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = PeachyColors.PeachPrimary,
+                                trackColor = PeachyColors.SurfaceHighlight,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        when (val st = appUpdateState) {
+                            is AppUpdateState.UpdateAvailable -> {
+                                Button(
+                                    onClick = { onDownloadUpdate(st.info) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = PeachyColors.PeachPrimary,
+                                        contentColor = PeachyColors.OnPrimary
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                ) {
+                                    Text("Update to ${st.info.tagName}", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            is AppUpdateState.ReadyToInstall -> {
+                                Button(
+                                    onClick = onInstallUpdate,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = PeachyColors.PeachPrimary,
+                                        contentColor = PeachyColors.OnPrimary
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                ) {
+                                    Text("Install ${st.info.tagName}", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            else -> Unit
+                        }
+
+                        OutlinedButton(
+                            onClick = onCheckForUpdates,
+                            enabled = appUpdateState !is AppUpdateState.Checking && appUpdateState !is AppUpdateState.Downloading,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                        ) {
+                            Text(
+                                text = when (appUpdateState) {
+                                    is AppUpdateState.Checking -> "Checking..."
+                                    is AppUpdateState.Downloading -> "Downloading..."
+                                    else -> "Check for Updates"
+                                }
+                            )
+                        }
                     }
                 }
             }

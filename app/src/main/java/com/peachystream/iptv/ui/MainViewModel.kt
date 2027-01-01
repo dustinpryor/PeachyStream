@@ -1,9 +1,11 @@
 package com.peachystream.iptv.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.peachystream.iptv.AppContainer
+import com.peachystream.iptv.BuildConfig
 import com.peachystream.iptv.data.catchup.CatchupPlaybackRequest
 import com.peachystream.iptv.data.catchup.CatchupProgram
 import com.peachystream.iptv.data.catchup.CatchupUrlBuilder
@@ -24,7 +26,11 @@ import com.peachystream.iptv.data.sports.SportGame
 import com.peachystream.iptv.data.sports.SportGameWithChannels
 import com.peachystream.iptv.data.sports.SportsChannelMatcher
 import com.peachystream.iptv.data.sports.SportsLeague
+import com.peachystream.iptv.data.update.AppUpdateInfo
+import com.peachystream.iptv.data.update.AppUpdateState
+import com.peachystream.iptv.data.update.InstallLaunchResult
 import com.peachystream.iptv.ui.components.EpgGridTimelineHelper
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -80,6 +86,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val sportsClient = container.sportsFeedClient
     private val tmdbClient = container.tmdbApiClient
     private val prefs = container.preferences
+    private val updateManager = container.appUpdateManager
 
     val profiles: StateFlow<List<PlaylistProfileEntity>> = repo.observeProfiles()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -544,6 +551,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private var catchupJob: Job? = null
 
+    private val _appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val appUpdateState: StateFlow<AppUpdateState> = _appUpdateState.asStateFlow()
+
+    private val _updatePromptDismissed = MutableStateFlow(false)
+    val updatePromptDismissed: StateFlow<Boolean> = _updatePromptDismissed.asStateFlow()
+
+    private var updateJob: Job? = null
+
     private val _isSessionLoaded = MutableStateFlow(false)
     val isSessionLoaded: StateFlow<Boolean> = _isSessionLoaded.asStateFlow()
 
@@ -556,6 +571,90 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             _isSessionLoaded.value = true
         }
         refreshSportsFeeds()
+        checkForAppUpdates(silent = true)
+    }
+
+    fun checkForAppUpdates(silent: Boolean = false) {
+        if (_appUpdateState.value is AppUpdateState.Downloading) return
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            if (!silent) {
+                _appUpdateState.value = AppUpdateState.Checking
+            }
+            val result = updateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+            result.fold(
+                onSuccess = { info ->
+                    if (info != null) {
+                        _updatePromptDismissed.value = false
+                        _appUpdateState.value = AppUpdateState.UpdateAvailable(info)
+                    } else if (!silent) {
+                        _appUpdateState.value = AppUpdateState.UpToDate(BuildConfig.VERSION_NAME)
+                        _statusBanner.value = "You're on the latest version (v${BuildConfig.VERSION_NAME})"
+                    }
+                },
+                onFailure = { err ->
+                    if (!silent) {
+                        val msg = err.message ?: "Unable to reach GitHub Releases"
+                        _appUpdateState.value = AppUpdateState.Error(msg)
+                        _statusBanner.value = "Update check failed: $msg"
+                    }
+                }
+            )
+        }
+    }
+
+    fun downloadAppUpdate(info: AppUpdateInfo) {
+        if (_appUpdateState.value is AppUpdateState.Downloading) return
+        updateJob?.cancel()
+        _updatePromptDismissed.value = false
+        updateJob = viewModelScope.launch {
+            _appUpdateState.value = AppUpdateState.Downloading(
+                info = info,
+                progress = 0f,
+                downloadedBytes = 0L,
+                totalBytes = info.apkSizeBytes
+            )
+            val result = updateManager.downloadUpdateApk(container.appContext, info) { progress, downloaded, total ->
+                _appUpdateState.value = AppUpdateState.Downloading(
+                    info = info,
+                    progress = progress,
+                    downloadedBytes = downloaded,
+                    totalBytes = total
+                )
+            }
+            result.fold(
+                onSuccess = { apkFile ->
+                    _appUpdateState.value = AppUpdateState.ReadyToInstall(info, apkFile.absolutePath)
+                    installReadyUpdate(container.appContext)
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "APK download failed"
+                    _appUpdateState.value = AppUpdateState.Error(msg)
+                    _statusBanner.value = "Update download failed: $msg"
+                }
+            )
+        }
+    }
+
+    fun installReadyUpdate(context: Context) {
+        val ready = _appUpdateState.value as? AppUpdateState.ReadyToInstall ?: return
+        when (updateManager.launchApkInstaller(context, File(ready.apkFilePath))) {
+            InstallLaunchResult.LAUNCHED_INSTALLER -> Unit
+            InstallLaunchResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
+                _statusBanner.value = "Allow 'Install unknown apps' for PeachyStream, then tap Install Update again."
+            }
+            InstallLaunchResult.FILE_MISSING -> {
+                _appUpdateState.value = AppUpdateState.UpdateAvailable(ready.info)
+                _statusBanner.value = "Downloaded APK expired — tap Download & Install to retry."
+            }
+            InstallLaunchResult.FAILED -> {
+                _statusBanner.value = "Could not open Android package installer on this device."
+            }
+        }
+    }
+
+    fun dismissUpdatePrompt() {
+        _updatePromptDismissed.value = true
     }
 
     fun openCatchupForChannel(channel: ChannelEntity) {
