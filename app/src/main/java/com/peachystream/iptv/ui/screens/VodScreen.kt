@@ -172,6 +172,16 @@ fun VodScreen(
     val selectedCategory = filterState.category
     val favoritesOnly = filterState.favoritesOnly
 
+    val groupedVodItems = remember(vodItems) {
+        com.peachystream.iptv.data.vod.VodTitleGrouper.groupItems(vodItems)
+    }
+    val groupedRecentlyWatched = remember(recentlyWatched) {
+        com.peachystream.iptv.data.vod.VodTitleGrouper.groupItems(recentlyWatched)
+    }
+    val groupedFavorites = remember(recentFavorites) {
+        com.peachystream.iptv.data.vod.VodTitleGrouper.groupItems(recentFavorites)
+    }
+
     val screenTitle = if (fixedVodType == VodType.MOVIE) "Movies" else "Shows"
     val itemNoun = if (fixedVodType == VodType.MOVIE) "movies" else "shows"
 
@@ -348,7 +358,7 @@ fun VodScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 // 1. Recently Watched row (above Favorites)
-                if (showTopShelves && recentlyWatched.isNotEmpty()) {
+                if (showTopShelves && groupedRecentlyWatched.isNotEmpty()) {
                     item(key = "shelf_recently_watched", span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
@@ -369,13 +379,15 @@ fun VodScreen(
                                 )
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(recentlyWatched, key = { "rw_${it.id}" }) { item ->
+                                items(groupedRecentlyWatched, key = { "rw_${it.primaryItem.id}" }) { group ->
                                     VodShelfCard(
-                                        item = item,
+                                        item = group.primaryItem,
+                                        displayTitle = group.displayTitle,
+                                        formatCount = group.variantCount,
                                         showProgress = true,
-                                        showFavoriteBadge = item.isFavorite,
-                                        onClick = { selectedVod = item },
-                                        onLongClick = { longPressedVod = item }
+                                        showFavoriteBadge = group.primaryItem.isFavorite,
+                                        onClick = { selectedVod = group.primaryItem },
+                                        onLongClick = { longPressedVod = group.primaryItem }
                                     )
                                 }
                             }
@@ -384,7 +396,7 @@ fun VodScreen(
                 }
 
                 // 2. Last 10 added Favorites row (below Recently Watched, above full list)
-                if (showTopShelves && recentFavorites.isNotEmpty()) {
+                if (showTopShelves && groupedFavorites.isNotEmpty()) {
                     item(key = "shelf_favorites", span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
@@ -405,13 +417,15 @@ fun VodScreen(
                                 )
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(recentFavorites, key = { "fav_${it.id}" }) { item ->
+                                items(groupedFavorites, key = { "fav_${it.primaryItem.id}" }) { group ->
                                     VodShelfCard(
-                                        item = item,
+                                        item = group.primaryItem,
+                                        displayTitle = group.displayTitle,
+                                        formatCount = group.variantCount,
                                         showProgress = false,
                                         showFavoriteBadge = true,
-                                        onClick = { selectedVod = item },
-                                        onLongClick = { longPressedVod = item }
+                                        onClick = { selectedVod = group.primaryItem },
+                                        onLongClick = { longPressedVod = group.primaryItem }
                                     )
                                 }
                             }
@@ -463,7 +477,7 @@ fun VodScreen(
                 }
 
                 // Section label above main grid whenever top shelves are displayed
-                if (showTopShelves && (recentlyWatched.isNotEmpty() || recentFavorites.isNotEmpty() || (simklConnected && simklWatchlistShelf.isNotEmpty())) && vodItems.isNotEmpty()) {
+                if (showTopShelves && (groupedRecentlyWatched.isNotEmpty() || groupedFavorites.isNotEmpty() || (simklConnected && simklWatchlistShelf.isNotEmpty())) && groupedVodItems.isNotEmpty()) {
                     item(key = "header_all_vod", span = { GridItemSpan(maxLineSpan) }) {
                         Text(
                             text = "All $screenTitle",
@@ -475,11 +489,13 @@ fun VodScreen(
                     }
                 }
 
-                items(vodItems, key = { it.id }) { item ->
+                items(groupedVodItems, key = { it.groupKey }) { group ->
                     VodPosterCard(
-                        item = item,
-                        onClick = { selectedVod = item },
-                        onLongClick = { longPressedVod = item }
+                        item = group.primaryItem,
+                        displayTitle = group.displayTitle,
+                        formatCount = group.variantCount,
+                        onClick = { selectedVod = group.primaryItem },
+                        onLongClick = { longPressedVod = group.primaryItem }
                     )
                 }
                 if (vodItems.size < totalCount) {
@@ -641,6 +657,8 @@ fun VodScreen(
 @Composable
 private fun VodShelfCard(
     item: VodItemEntity,
+    displayTitle: String = item.name,
+    formatCount: Int = 1,
     showProgress: Boolean,
     showFavoriteBadge: Boolean,
     onClick: () -> Unit,
@@ -679,7 +697,7 @@ private fun VodShelfCard(
                 if (!item.posterUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = item.posterUrl,
-                        contentDescription = item.name,
+                        contentDescription = displayTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -690,6 +708,24 @@ private fun VodShelfCard(
                         tint = PeachyColors.PeachPrimary.copy(alpha = 0.7f),
                         modifier = Modifier.size(30.dp)
                     )
+                }
+
+                if (formatCount > 1) {
+                    Surface(
+                        color = PeachyColors.PeachPrimary.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 6.dp, bottom = if (showProgress && progress > 0f) 8.dp else 6.dp)
+                    ) {
+                        Text(
+                            text = "$formatCount formats",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PeachyColors.OnPrimary,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
                 }
 
                 if (showFavoriteBadge) {
@@ -726,7 +762,7 @@ private fun VodShelfCard(
 
             Column(modifier = Modifier.padding(8.dp)) {
                 Text(
-                    text = item.name,
+                    text = displayTitle,
                     style = MaterialTheme.typography.labelLarge,
                     color = PeachyColors.TextPrimary,
                     maxLines = 1,
@@ -754,6 +790,8 @@ private fun VodShelfCard(
 @Composable
 private fun VodPosterCard(
     item: VodItemEntity,
+    displayTitle: String = item.name,
+    formatCount: Int = 1,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -784,7 +822,7 @@ private fun VodPosterCard(
                 if (!item.posterUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = item.posterUrl,
-                        contentDescription = item.name,
+                        contentDescription = displayTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -798,7 +836,7 @@ private fun VodPosterCard(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = item.name.take(18),
+                            text = displayTitle.take(18),
                             style = MaterialTheme.typography.labelLarge,
                             color = PeachyColors.PeachSoft,
                             maxLines = 2,
@@ -843,11 +881,29 @@ private fun VodPosterCard(
                         )
                     }
                 }
+
+                if (formatCount > 1) {
+                    Surface(
+                        color = PeachyColors.PeachPrimary.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = "$formatCount formats",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PeachyColors.OnPrimary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
 
             Column(modifier = Modifier.padding(10.dp)) {
                 Text(
-                    text = item.name,
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleMedium,
                     color = PeachyColors.TextPrimary,
                     maxLines = 1,

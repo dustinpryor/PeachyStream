@@ -84,6 +84,7 @@ fun LiveChannelPreviewPanel(
     errorText: String?,
     panelHeight: Dp,
     isTv: Boolean = false,
+    showChannelNumbers: Boolean = true,
     onAttachPlayerView: (PlayerView) -> Unit,
     onDetachPlayerView: (PlayerView?) -> Unit,
     onOpenFullscreen: () -> Unit,
@@ -313,12 +314,14 @@ fun LiveChannelPreviewPanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = "#${channel.channelNumber}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PeachyColors.PeachPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
+                            if (showChannelNumbers) {
+                                Text(
+                                    text = "#${channel.channelNumber}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PeachyColors.PeachPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             Text(
                                 text = channel.name,
                                 style = MaterialTheme.typography.titleMedium,

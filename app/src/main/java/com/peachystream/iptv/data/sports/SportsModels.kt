@@ -308,3 +308,66 @@ object SportsHubOrganizer {
             )
     }
 }
+
+fun SportGame.espnEventId(): String? {
+    val prefix = "${league.name}_"
+    if (!id.startsWith(prefix)) return null
+    val raw = id.removePrefix(prefix).trim()
+    return raw.takeIf { it.isNotBlank() && it.all(Char::isDigit) }
+}
+
+data class SportLineScore(
+    val periodLabels: List<String>,
+    val awayValues: List<String>,
+    val homeValues: List<String>
+)
+
+data class SportStatComparison(
+    val label: String,
+    val awayDisplay: String,
+    val homeDisplay: String,
+    val awayNumeric: Float? = null,
+    val homeNumeric: Float? = null
+)
+
+data class SportPlayerLeader(
+    val category: String,
+    val teamAbbr: String,
+    val playerName: String,
+    val statDisplay: String,
+    val headshotUrl: String? = null
+)
+
+data class SportStandingRow(
+    val rank: Int,
+    val teamName: String,
+    val teamAbbr: String,
+    val logoUrl: String? = null,
+    val wins: String = "",
+    val losses: String = "",
+    val tiesOrOtl: String = "",
+    val pctOrPts: String = "",
+    val gamesBehindOrDiff: String = "",
+    val streak: String = ""
+)
+
+data class SportStandingGroup(
+    val name: String,
+    val rows: List<SportStandingRow>,
+    val usesPointsTable: Boolean = false
+)
+
+data class SportGameDetails(
+    val gameId: String,
+    val league: SportsLeague,
+    val awayRecord: String = "",
+    val homeRecord: String = "",
+    val venue: String = "",
+    val attendance: String = "",
+    val headline: String = "",
+    val lineScore: SportLineScore? = null,
+    val teamStats: List<SportStatComparison> = emptyList(),
+    val leaders: List<SportPlayerLeader> = emptyList(),
+    val standings: List<SportStandingGroup> = emptyList()
+)
+

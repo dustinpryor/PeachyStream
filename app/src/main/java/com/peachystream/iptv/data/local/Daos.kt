@@ -96,6 +96,8 @@ interface ChannelDao {
               AND hc.categoryName = channels.groupTitle
           )
         ORDER BY
+          CASE WHEN :category = 'Favorites' AND favoriteOrder > 0 THEN 0 ELSE 1 END ASC,
+          CASE WHEN :category = 'Favorites' THEN favoriteOrder ELSE 0 END ASC,
           CASE WHEN :category = 'Recently Watched' THEN lastWatchedAt ELSE 0 END DESC,
           CASE WHEN :sortOrder = 'FAVORITES_FIRST' THEN isFavorite ELSE 0 END DESC,
           CASE WHEN :sortOrder = 'RECENTLY_WATCHED' THEN lastWatchedAt ELSE 0 END DESC,
@@ -320,6 +322,7 @@ interface ChannelDao {
         """
         UPDATE channels
         SET isFavorite = CASE WHEN :isFavorite = 1 THEN 1 ELSE isFavorite END,
+            favoriteOrder = CASE WHEN :favoriteOrder > 0 THEN :favoriteOrder ELSE favoriteOrder END,
             lastWatchedAt = CASE WHEN :lastWatchedAt > lastWatchedAt THEN :lastWatchedAt ELSE lastWatchedAt END
         WHERE profileId = :profileId AND streamUrl = :streamUrl
         """
@@ -328,13 +331,15 @@ interface ChannelDao {
         profileId: Long,
         streamUrl: String,
         isFavorite: Boolean,
-        lastWatchedAt: Long
+        lastWatchedAt: Long,
+        favoriteOrder: Int = 0
     ): Int
 
     @Query(
         """
         UPDATE channels
         SET isFavorite = CASE WHEN :isFavorite = 1 THEN 1 ELSE isFavorite END,
+            favoriteOrder = CASE WHEN :favoriteOrder > 0 THEN :favoriteOrder ELSE favoriteOrder END,
             lastWatchedAt = CASE WHEN :lastWatchedAt > lastWatchedAt THEN :lastWatchedAt ELSE lastWatchedAt END
         WHERE profileId = :profileId AND LOWER(name) = LOWER(:name)
         """
@@ -343,7 +348,8 @@ interface ChannelDao {
         profileId: Long,
         name: String,
         isFavorite: Boolean,
-        lastWatchedAt: Long
+        lastWatchedAt: Long,
+        favoriteOrder: Int = 0
     ): Int
 
     @Query("SELECT * FROM channels WHERE profileId = :profileId AND streamUrl = :streamUrl LIMIT 1")
@@ -357,6 +363,33 @@ interface ChannelDao {
 
     @Query("UPDATE channels SET isFavorite = :isFavorite WHERE id = :channelId")
     suspend fun setFavorite(channelId: Long, isFavorite: Boolean)
+
+    @Query("UPDATE channels SET isFavorite = :isFavorite, favoriteOrder = :favoriteOrder WHERE id = :channelId")
+    suspend fun setFavoriteWithOrder(channelId: Long, isFavorite: Boolean, favoriteOrder: Int)
+
+    @Query("UPDATE channels SET favoriteOrder = :favoriteOrder WHERE id = :channelId")
+    suspend fun updateFavoriteOrder(channelId: Long, favoriteOrder: Int)
+
+    @Query("UPDATE channels SET favoriteOrder = :favoriteOrder WHERE profileId = :profileId AND streamUrl = :streamUrl")
+    suspend fun updateFavoriteOrderByStreamUrl(profileId: Long, streamUrl: String, favoriteOrder: Int)
+
+    @Query("SELECT COALESCE(MAX(favoriteOrder), 0) FROM channels WHERE profileId = :profileId AND isFavorite = 1")
+    suspend fun getMaxFavoriteOrder(profileId: Long): Int
+
+    @Query(
+        """
+        SELECT * FROM channels
+        WHERE profileId = :profileId
+          AND isFavorite = 1
+          AND (:hideAdult = 0 OR isAdult = 0)
+        ORDER BY
+          CASE WHEN favoriteOrder > 0 THEN 0 ELSE 1 END ASC,
+          favoriteOrder ASC,
+          channelNumber ASC,
+          LOWER(name) ASC
+        """
+    )
+    suspend fun getFavoriteChannelsOrdered(profileId: Long, hideAdult: Boolean): List<ChannelEntity>
 
     @Query("SELECT * FROM channels WHERE profileId = :profileId AND lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT :limit")
     suspend fun getRecentlyWatchedSnapshot(profileId: Long, limit: Int = 100): List<ChannelEntity>
@@ -667,6 +700,23 @@ interface VodDao {
 
     @Query("SELECT * FROM vod_items WHERE id = :vodId LIMIT 1")
     suspend fun getVodById(vodId: Long): VodItemEntity?
+
+    @Query(
+        """
+        SELECT * FROM vod_items
+        WHERE profileId = :profileId
+          AND vodType = :vodType
+          AND name LIKE '%' || :keyword || '%' COLLATE NOCASE
+          AND (:hideAdult = 0 OR isAdult = 0)
+        LIMIT 80
+        """
+    )
+    suspend fun findCandidateVariants(
+        profileId: Long,
+        vodType: String,
+        keyword: String,
+        hideAdult: Boolean
+    ): List<VodItemEntity>
 
     @Query("SELECT streamUrl FROM vod_items WHERE profileId = :profileId AND isFavorite = 1")
     suspend fun getFavoriteStreamUrls(profileId: Long): List<String>

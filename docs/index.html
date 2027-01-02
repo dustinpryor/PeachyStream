@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=1.0.22" />
+  <link rel="stylesheet" href="./styles.css?v=1.0.23" />
 </head>
 <body>
   <header class="site-header">
@@ -139,12 +139,12 @@
                 <path d="M72.5,65 C69.8,71.2 64.5,76.2 58.2,79.5" stroke="#FFC0A3" stroke-width="1.7" stroke-linecap="round" fill="none" opacity="0.45"/>
               </g>
             </svg>
-            <span class="hero-eyebrow">Android Mobile, Tablet &amp; TV &bull; <span data-version-tag>v1.0.22</span></span>
+            <span class="hero-eyebrow">Android Mobile, Tablet &amp; TV &bull; <span data-version-tag>v1.0.23</span></span>
           </div>
 
           <h1>Cinema-grade IPTV, built for the way you actually watch.</h1>
           <p class="hero-lead">
-            A fast, native Kotlin &amp; Jetpack Compose IPTV client featuring a personalized Home hub, TV-first EPG Grid &amp; live mini-preview, multi-day Sports Hub, FFmpeg Dolby/DTS audio, SkipDB skipping, 14 themes, and clean 5-page Settings.
+            A fast, native Kotlin &amp; Jetpack Compose IPTV client featuring a personalized Home hub, widescreen TV EPG Grid with auto-hiding categories, live mini-preview, Sports Hub stats &amp; standings, grouped VOD format picker, optional Simkl sync, FFmpeg Dolby/DTS audio, and 14 themes.
           </p>
 
           <div class="hero-cta-row">
@@ -154,7 +154,7 @@
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span id="hero-download-label">Download v1.0.22 APK</span>
+              <span id="hero-download-label">Download v1.0.23 APK</span>
             </a>
             <a id="hero-github-btn" class="btn btn-secondary" href="https://github.com/dustinpryor/PeachyStream" target="_blank" rel="noopener noreferrer">
               View Source on GitHub
@@ -553,45 +553,45 @@
     <section class="section" id="highlights">
       <div class="container">
         <div class="section-header reveal">
-          <p class="section-kicker">What&rsquo;s New in v1.0.15 &ndash; v1.0.22</p>
+          <p class="section-kicker">What&rsquo;s New in v1.0.20 &ndash; v1.0.23</p>
           <h2>Built like a flagship streaming app on phone, tablet &amp; TV.</h2>
-          <p>Major recent releases introduced a personalized Home hub, a TV-remote-first Live EPG overhaul, fixed multi-day sports schedules, and a clean 5-page Settings layout.</p>
+          <p>Latest releases introduce a widescreen auto-hiding TV EPG grid with custom Favorites ordering, grouped VOD titles with a Format Picker, Sports Hub live stats &amp; standings, optional Simkl sync, and OOM-safe streaming Xtream login.</p>
         </div>
 
         <div class="spotlight-grid">
           <article class="spotlight-card reveal">
-            <span class="spotlight-kicker">New Home Hub &amp; Startup Picker</span>
-            <h3>Your live games, continue watching &amp; favorites in one place.</h3>
-            <p>PeachyStream now launches straight to a scrollable <strong>Home</strong> tab with today &amp; tomorrow&rsquo;s games (followed teams first), combined Recently Watched movies &amp; shows, last 10 channels, and favorite shelves&mdash;plus a startup screen picker in Settings.</p>
+            <span class="spotlight-kicker">Widescreen TV EPG &amp; Custom Favorites</span>
+            <h3>More channels on screen, zero clipped titles &amp; your exact Favorites order.</h3>
+            <p>The TV categories sidebar now auto-hides until you press <strong>Back</strong> or <strong>Left</strong>, rows are compacted to fit more channels, ongoing titles stay aligned cleanly, channel numbers can be hidden, <strong>long-press Back</strong> jumps Live Preview back to fullscreen, and <strong>Favorites</strong> can be reordered in any sequence.</p>
             <div class="spotlight-specs">
-              <span class="spec-tag">Home Tab</span>
-              <span class="spec-tag">Startup Picker</span>
-              <span class="spec-tag">Fast Sync</span>
-              <span class="spec-tag">14 Themes</span>
+              <span class="spec-tag">Auto-Hide Drawer</span>
+              <span class="spec-tag">Sticky Titles</span>
+              <span class="spec-tag">Reorder Favorites</span>
+              <span class="spec-tag">Long-Back Fullscreen</span>
             </div>
           </article>
 
           <article class="spotlight-card reveal">
-            <span class="spotlight-kicker">TV Remote &amp; 5-Page Settings Overhaul</span>
-            <h3>Effortless D-pad navigation &amp; clutter-free Settings.</h3>
-            <p>Renamed <strong>Profiles</strong> to <strong>Settings</strong> across 5 focused pages with two-pane TV/tablet layout and Back-button stepping. Live TV gains a left-hand category sidebar, live mini-preview, Mini-EPG overlay, 850 ms hold-OK menus, and zero stray keyboard popups.</p>
+            <span class="spotlight-kicker">Grouped VOD Formats &amp; Simkl Sync</span>
+            <h3>One clean title per movie or show&mdash;pick 4K, FHD or HD on play.</h3>
+            <p>Duplicate movies and shows listed in multiple qualities are automatically merged across Movies, Shows, Home, Related Titles, and Search with a <strong>Format Picker</strong> before playback. Pair with optional <strong>Simkl AUTH V2</strong> sync for cross-device watchlists &amp; scrobbling.</p>
             <div class="spotlight-specs">
-              <span class="spec-tag">5 Settings Pages</span>
-              <span class="spec-tag">Live Mini-Preview</span>
-              <span class="spec-tag">Back Ladder</span>
-              <span class="spec-tag">Hold-OK 850ms</span>
+              <span class="spec-tag">VOD Grouping</span>
+              <span class="spec-tag">Format Picker</span>
+              <span class="spec-tag">Optional Simkl</span>
+              <span class="spec-tag">Home Exit Default</span>
             </div>
           </article>
 
           <article class="spotlight-card reveal">
-            <span class="spotlight-kicker">Multi-Day Sports, SkipDB &amp; Clean Playback</span>
-            <h3>Every game across 5 days &amp; zero subtitle clutter.</h3>
-            <p>Timezone-safe daily scoreboard fetching restores missing yesterday and upcoming NBA, NHL &amp; soccer games with 72-hour EPG matching and a 2-column TV grid. Subtitles now start <strong>off</strong> by default, while SkipDB adds IMDb fallback and Related Titles + clickable cast enrich VOD.</p>
+            <span class="spotlight-kicker">Sports Hub Stats, Standings &amp; OOM-Safe Login</span>
+            <h3>Live box scores, league standings &amp; rock-solid TV Xtream login.</h3>
+            <p>Tap any game in <strong>Sports Hub</strong> or <strong>Home</strong> for period linescores, team stat comparisons, top performers, and full <strong>League Standings</strong> (with playing teams highlighted). Plus streaming ~16 KB Xtream auth prevents TV out-of-memory crashes.</p>
             <div class="spotlight-specs">
-              <span class="spec-tag">Daily Sports Fix</span>
-              <span class="spec-tag">72h EPG Match</span>
-              <span class="spec-tag">Subs Off Default</span>
-              <span class="spec-tag">SkipDB + Cast</span>
+              <span class="spec-tag">Game Stats</span>
+              <span class="spec-tag">League Standings</span>
+              <span class="spec-tag">16 KB Xtream Auth</span>
+              <span class="spec-tag">Hide Channel #</span>
             </div>
           </article>
         </div>
@@ -619,67 +619,67 @@
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">02 / LIVE TV, MINI-PREVIEW &amp; REMOTE</span>
-            <h3>EPG Grid, Catch-Up &amp; Living-Room TV Polish</h3>
-            <p>Browse Favorites first, switch between Cards and EPG Grid (default on TV), and preview channels live before jumping into fullscreen.</p>
+            <span class="feature-index">02 / LIVE TV, WIDE EPG &amp; FAVORITES ORDER</span>
+            <h3>Auto-Hiding Drawer, Custom Favorites &amp; Mini-Preview</h3>
+            <p>Browse Favorites in your own custom order, enjoy a wider compact EPG Grid with sticky program titles, and jump straight back to fullscreen anytime.</p>
             <ul class="feature-points">
-              <li>Tablet/TV mini-preview: 1 tap previews with EPG details, 2nd tap opens fullscreen smoothly</li>
-              <li>Left-hand category sidebar on TV with Back ladder (Guide &rarr; Categories &rarr; Main Menu)</li>
-              <li>D-pad player shortcuts: Left opens Mini-EPG overlay, Right jumps to last channel</li>
+              <li>Auto-hiding TV categories sidebar opens on Back or Left edge and collapses on select</li>
+              <li>Compact rows, sticky program titles, optional Hide Channel Numbers &amp; Reorder Favorites</li>
+              <li>Live Mini-Preview on TV/tablets with long-press Back to jump straight back fullscreen</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">03 / MULTI-DAY SPORTS HUB</span>
-            <h3>5-Day Calendar, 72h EPG Match &amp; 2-Column TV Grid</h3>
-            <p>Browse yesterday&rsquo;s final scores, today&rsquo;s live games, and the next 3 days across NFL, NBA, MLB, NHL, soccer, and UFC with reliable daily fetching.</p>
+            <span class="feature-index">03 / SPORTS HUB STATS &amp; STANDINGS</span>
+            <h3>5-Day Calendar, Live Box Scores &amp; League Standings</h3>
+            <p>Browse yesterday&rsquo;s scores, today&rsquo;s live games, and the next 3 days across NFL, NBA, MLB, NHL, soccer, and UFC&mdash;now with full Game Details.</p>
             <ul class="feature-points">
-              <li>Timezone-safe individual daily scoreboard requests keep NBA, NHL &amp; soccer complete</li>
-              <li>72-hour future EPG matching pairs upcoming games to preferred broadcast channels</li>
-              <li>2-column event grid on Android TV with favorite leagues/teams &amp; pinned channels</li>
+              <li>Game Details page with period linescores, team stat comparison bars &amp; top performers</li>
+              <li>Full League Standings with playing teams highlighted plus one-click Watch Live</li>
+              <li>72-hour future EPG matching, 2-column Android TV grid &amp; favorite teams/leagues</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">04 / MOVIES, SHOWS &amp; SIMKL SYNC</span>
-            <h3>Related Titles, Clickable Cast &amp; Optional Simkl Sync</h3>
-            <p>Dedicated Movies and Shows tabs with season breakdowns, optional TMDB metadata, and optional two-way Simkl watchlist &amp; progress sync.</p>
+            <span class="feature-index">04 / GROUPED VOD, CAST &amp; SIMKL SYNC</span>
+            <h3>Duplicate Grouping, Format Picker &amp; Optional Simkl</h3>
+            <p>One clean listing per movie or show across Movies, Shows, Home, Related Titles, and Search&mdash;plus optional two-way Simkl sync.</p>
             <ul class="feature-points">
-              <li>Optional Simkl AUTH V2 QR/PIN linking with separate Simkl Watchlist shelves, watched checkmarks &amp; scrobbling (newest progress wins)</li>
-              <li>Related titles &amp; clickable cast linked directly across your library (built-in local tracking stays untouched without Simkl)</li>
-              <li>Default Resume with 1-tap Start Over everywhere plus toggleable Auto-Play Next Episode</li>
+              <li>Combines 4K, 1080p FHD, 720p HD, HEVC &amp; language copies into one card with Format Picker</li>
+              <li>Optional Simkl AUTH V2 QR/PIN linking with separate Simkl Watchlist shelves &amp; scrobbling</li>
+              <li>TMDB metadata, clickable cast, default Resume + 1-tap Start Over &amp; Auto-Play Next</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
             <span class="feature-index">05 / SMART MEDIA3 PLAYER</span>
-            <h3>FFmpeg Dolby/DTS, SkipDB &amp; Clean Subtitles</h3>
-            <p>Powered by AndroidX Media3 (ExoPlayer) + bundled FFmpeg audio decoding with auto-English track selection and clean playback defaults.</p>
+            <h3>FFmpeg Dolby/DTS, SkipDB &amp; Clean Playback Defaults</h3>
+            <p>Powered by AndroidX Media3 (ExoPlayer) + bundled FFmpeg audio decoding with auto-English track selection and clean living-room defaults.</p>
             <ul class="feature-points">
               <li>Decodes AC-3, E-AC-3, Atmos/JOC, DTS, TrueHD, MP2, FLAC &amp; Opus in software</li>
-              <li>Subtitles &amp; closed captions start <strong>off</strong> by default (toggle anytime in player menu)</li>
-              <li>SkipDB.tv + IMDb fallback for Intros, Recaps &amp; Credits plus continuous PiP playback</li>
+              <li>Subtitles start <strong>off</strong> by default; Home button exits normally (opt-in PiP toggle in Settings)</li>
+              <li>SkipDB.tv + IMDb fallback for Intros, Recaps &amp; Credits plus Left Mini-EPG &amp; Right Last Channel</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
             <span class="feature-index">06 / UNIVERSAL SEARCH &amp; QUICK ACTIONS</span>
-            <h3>Clean Pages &amp; Deliberate 850 ms Hold-OK Menus</h3>
-            <p>Search Live TV (+ airing EPG), Movies, Shows, and Sports from one screen without stray keyboard popups across TV navigation.</p>
+            <h3>Deduplicated Search &amp; Deliberate 850 ms Hold-OK Menus</h3>
+            <p>Search Live TV (+ airing EPG), grouped Movies, grouped Shows, and Sports from one screen without stray keyboard popups across TV navigation.</p>
             <ul class="feature-points">
-              <li>Removed per-page search bars for frictionless Android TV remote browsing</li>
+              <li>Duplicate VOD formats collapsed into a single search result with format-count badge</li>
               <li>Touch-and-hold on mobile or 850 ms hold-OK on TV with accidental-click guard</li>
-              <li>Quick Favorite, Simkl Watchlist, Resume, Restart, Catch-Up &amp; Hide Category menus everywhere</li>
+              <li>Quick Favorite, Reorder Favorites, Simkl Watchlist, Resume, Restart &amp; Catch-Up menus</li>
             </ul>
           </article>
 
           <article class="feature-item reveal">
             <span class="feature-index">07 / 5-PAGE SETTINGS &amp; 14 THEMES</span>
-            <h3>Cleanly Organized Settings &amp; Custom Looks</h3>
-            <p>Renamed from Profiles to <strong>Settings</strong> with five focused pages, fast progressive sync, and 14 dark &amp; light built-in themes.</p>
+            <h3>Cleanly Organized Settings &amp; OOM-Safe Xtream Login</h3>
+            <p>Five focused Settings pages, streaming ~16 KB Xtream login auth, fast progressive sync, and 14 dark &amp; light built-in themes.</p>
             <ul class="feature-points">
               <li>Playlists &amp; Sync, Appearance &amp; Startup, Playback &amp; SkipDB, Categories/Simkl/TMDB/Lock, Backup &amp; Updates</li>
-              <li>Two-pane sidebar on TV/tablet with stepped Back navigation; hub + sub-pages on phone</li>
+              <li>Streaming Xtream authentication &amp; smart URL cleanup prevent Android TV OOM login crashes</li>
               <li>Independent WorkManager background auto-sync schedules &amp; instant category hiding</li>
             </ul>
           </article>
@@ -689,7 +689,7 @@
             <h3>Transfer Everything &amp; Update in One Tap</h3>
             <p>Clone your entire setup across phones, tablets, and TVs with one JSON file, and stay current via built-in GitHub Releases updates.</p>
             <ul class="feature-points">
-              <li>Saves profiles, credentials, startup screen, theme, TMDB key, sorting, favorites &amp; history</li>
+              <li>Saves profiles, custom Favorites order, channel-number toggle, theme, TMDB key &amp; history</li>
               <li>Restore from <strong>Settings &rarr; Backup &amp; Updates</strong> or right on the Login screen</li>
               <li>Permanently signed release APK updates right in place with per-build changelogs</li>
             </ul>
@@ -746,7 +746,7 @@
 
           <div class="tv-adb-row">
             <span>Prefer sideloading via ADB?</span>
-            <code id="adb-install-cmd">adb install -r PeachyStream-v1.0.22.apk</code>
+            <code id="adb-install-cmd">adb install -r PeachyStream-v1.0.23.apk</code>
           </div>
         </div>
       </div>
@@ -756,10 +756,10 @@
       <div class="container">
         <div class="release-box reveal">
           <div>
-            <span class="release-tag" data-version-tag>v1.0.22</span>
-            <h3 id="release-title">PeachyStream v1.0.22 (Build 23)</h3>
+            <span class="release-tag" data-version-tag>v1.0.23</span>
+            <h3 id="release-title">PeachyStream v1.0.23 (Build 24)</h3>
             <p class="release-summary" id="release-summary">
-              Fixes missing previous and future sports games (NBA, NHL, EPL, La Liga) via individual timezone-safe daily fetching and 72-hour EPG matching, disables subtitles by default across playback, renames Profiles to Settings, and reorganizes Settings into five adaptive pages for phones, tablets, and Android TV.
+              Fixes Android TV Xtream login OOM crashes with streaming ~16 KB auth, adds an auto-hiding TV EPG categories drawer, compact rows, sticky program titles, Hide Channel Numbers toggle, long-press Back to return Live Preview fullscreen, normal Home button exit (opt-in PiP), custom Favorites channel ordering, grouped VOD titles with a Format Picker, and Sports Hub Game Details with live stats &amp; league standings.
             </p>
           </div>
 
@@ -767,10 +767,10 @@
             <a id="release-download-btn" class="btn btn-primary" data-apk-download href="https://github.com/dustinpryor/PeachyStream/releases/latest/download/PeachyStream-latest.apk">
               Download Latest APK
             </a>
-            <a id="release-notes-btn" class="btn btn-secondary" data-release-link href="https://github.com/dustinpryor/PeachyStream/releases/tag/v1.0.22" target="_blank" rel="noopener noreferrer">
+            <a id="release-notes-btn" class="btn btn-secondary" data-release-link href="https://github.com/dustinpryor/PeachyStream/releases/tag/v1.0.23" target="_blank" rel="noopener noreferrer">
               View Release Notes on GitHub
             </a>
-            <div class="release-stats" id="release-stats">10.0 MB &bull; TV Downloader: 4119288 &bull; Android 7.0+ &amp; TV</div>
+            <div class="release-stats" id="release-stats">10.3 MB &bull; TV Downloader: 4119288 &bull; Android 7.0+ &amp; TV</div>
           </div>
         </div>
       </div>
@@ -796,6 +796,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=1.0.22" defer></script>
+  <script src="./app.js?v=1.0.23" defer></script>
 </body>
 </html>

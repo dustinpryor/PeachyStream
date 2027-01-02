@@ -64,6 +64,7 @@ data class ChannelEntity(
     val userAgent: String? = null,
     val referrer: String? = null,
     val isFavorite: Boolean = false,
+    val favoriteOrder: Int = 0,
     val isAdult: Boolean = false,
     val catchupDays: Int = 0,
     val catchupType: String = "",

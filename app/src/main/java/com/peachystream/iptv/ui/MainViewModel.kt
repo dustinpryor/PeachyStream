@@ -313,6 +313,24 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val favoriteChannelsOrdered: StateFlow<List<ChannelEntity>> = profileAccess
+        .flatMapLatest { access ->
+            val p = access.profile ?: return@flatMapLatest flowOf(emptyList())
+            repo.observeChannelsFiltered(
+                profileId = p.id,
+                category = "Favorites",
+                query = "",
+                favoritesOnly = false,
+                hideAdult = access.hideAdult,
+                sortOrder = LiveSortOrder.CHANNEL_NUMBER.key,
+                limit = 500
+            ).map { list ->
+                if (access.blockedCategories.isEmpty()) list
+                else list.filter { it.groupTitle.lowercase() !in access.blockedCategories }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val totalFilteredChannels: StateFlow<Int> = combine(profileAccess, _liveFilter) { access, filter ->
         access to filter
     }.flatMapLatest { (access, filter) ->
@@ -894,6 +912,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _catchupChannel = MutableStateFlow<ChannelEntity?>(null)
     val catchupChannel: StateFlow<ChannelEntity?> = _catchupChannel.asStateFlow()
 
+    private val _selectedGameDetails = MutableStateFlow<com.peachystream.iptv.data.sports.SportGameDetails?>(null)
+    val selectedGameDetails: StateFlow<com.peachystream.iptv.data.sports.SportGameDetails?> = _selectedGameDetails.asStateFlow()
+
+    private val _isLoadingGameDetails = MutableStateFlow(false)
+    val isLoadingGameDetails: StateFlow<Boolean> = _isLoadingGameDetails.asStateFlow()
+
+    private var gameDetailsJob: Job? = null
+
     private val _catchupPrograms = MutableStateFlow<List<CatchupProgram>>(emptyList())
     val catchupPrograms: StateFlow<List<CatchupProgram>> = _catchupPrograms.asStateFlow()
 
@@ -1152,6 +1178,63 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
         }
+    }
+
+    fun saveFavoriteChannelOrder(orderedChannelIds: List<Long>) {
+        viewModelScope.launch {
+            repo.saveFavoriteChannelOrder(orderedChannelIds)
+            _statusBanner.value = "Saved custom Favorites order"
+        }
+    }
+
+    fun moveFavoriteChannel(channelId: Long, delta: Int) {
+        val profileId = activeProfile.value?.id ?: return
+        val hideAdult = activeProfile.value?.parentalLockEnabled == true && !_parentalUnlocked.value
+        viewModelScope.launch {
+            repo.moveFavoriteChannel(profileId, channelId, delta, hideAdult)
+        }
+    }
+
+    fun loadGameDetails(game: com.peachystream.iptv.data.sports.SportGame) {
+        gameDetailsJob?.cancel()
+        _isLoadingGameDetails.value = true
+        if (_selectedGameDetails.value?.gameId != game.id) {
+            _selectedGameDetails.value = null
+        }
+        gameDetailsJob = viewModelScope.launch {
+            try {
+                val fetched = runCatching { sportsClient.fetchGameDetails(game) }.getOrNull()
+                if (fetched != null) {
+                    _selectedGameDetails.value = fetched
+                }
+            } finally {
+                _isLoadingGameDetails.value = false
+            }
+        }
+    }
+
+    fun clearGameDetails() {
+        gameDetailsJob?.cancel()
+        _selectedGameDetails.value = null
+        _isLoadingGameDetails.value = false
+    }
+
+    suspend fun findVodFormatVariants(item: VodItemEntity): List<com.peachystream.iptv.data.vod.VodFormatVariant> {
+        val profileId = activeProfile.value?.id ?: item.profileId
+        val hideAdult = activeProfile.value?.parentalLockEnabled == true && !_parentalUnlocked.value
+        return repo.findVodFormatVariants(profileId, item, hideAdult)
+    }
+
+    suspend fun resolveEpisodeInSeriesVariant(
+        targetSeries: VodItemEntity,
+        fallbackEpisode: SeriesEpisodeEntity
+    ): SeriesEpisodeEntity {
+        if (targetSeries.id == fallbackEpisode.seriesId) return fallbackEpisode
+        val episodes = runCatching { repo.loadSeriesEpisodesIfNeeded(targetSeries) }.getOrDefault(emptyList())
+        return episodes.firstOrNull {
+            it.seasonNumber == fallbackEpisode.seasonNumber &&
+                it.episodeNumber == fallbackEpisode.episodeNumber
+        } ?: fallbackEpisode
     }
 
     fun toggleVodFavorite(item: VodItemEntity, showFeedback: Boolean = false) {
@@ -1506,6 +1589,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { prefs.setAutoPip(enabled) }
     }
 
+    fun setShowChannelNumbers(show: Boolean) {
+        viewModelScope.launch { prefs.setShowChannelNumbers(show) }
+    }
+
     fun setResizeMode(mode: Int) {
         viewModelScope.launch { prefs.setResizeMode(mode) }
     }
@@ -1779,7 +1866,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                         }
                     }
 
-                    _relatedVodItems.value = matched.take(14)
+                    _relatedVodItems.value = com.peachystream.iptv.data.vod.VodTitleGrouper
+                        .groupItems(matched)
+                        .map { it.primaryItem }
+                        .take(14)
                 }
             } finally {
                 _isLoadingVodMetadata.value = false

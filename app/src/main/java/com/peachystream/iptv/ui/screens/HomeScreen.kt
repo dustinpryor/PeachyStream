@@ -93,9 +93,14 @@ import java.util.Locale
 fun HomeScreen(
     activeProfileName: String,
     isTv: Boolean,
+    showChannelNumbers: Boolean = true,
     sportsGames: List<SportGameWithChannels>,
     sportsPreferences: SportsHubPreferences,
     sportsChannelSearchResults: List<ChannelEntity>,
+    selectedGameDetails: com.peachystream.iptv.data.sports.SportGameDetails? = null,
+    isLoadingGameDetails: Boolean = false,
+    onLoadGameDetails: (com.peachystream.iptv.data.sports.SportGame) -> Unit = {},
+    onClearGameDetails: () -> Unit = {},
     recentlyWatchedMovies: List<VodItemEntity>,
     recentlyWatchedShows: List<VodItemEntity>,
     recentlyWatchedChannels: List<ChannelEntity>,
@@ -144,7 +149,15 @@ fun HomeScreen(
         HomeFeedOrganizer.filterSportsForHome(sportsGames, sportsPreferences)
     }
     val recentlyWatchedVod = remember(recentlyWatchedMovies, recentlyWatchedShows) {
-        HomeFeedOrganizer.mergeRecentlyWatchedVod(recentlyWatchedMovies, recentlyWatchedShows)
+        com.peachystream.iptv.data.vod.VodTitleGrouper.groupItems(
+            HomeFeedOrganizer.mergeRecentlyWatchedVod(recentlyWatchedMovies, recentlyWatchedShows)
+        ).map { it.primaryItem }
+    }
+    val groupedFavoriteMovies = remember(favoriteMovies) {
+        com.peachystream.iptv.data.vod.VodTitleGrouper.groupItems(favoriteMovies).map { it.primaryItem }
+    }
+    val groupedFavoriteShows = remember(favoriteShows) {
+        com.peachystream.iptv.data.vod.VodTitleGrouper.groupItems(favoriteShows).map { it.primaryItem }
     }
     val recentChannels = remember(recentlyWatchedChannels) {
         HomeFeedOrganizer.capRecentChannels(recentlyWatchedChannels)
@@ -154,8 +167,8 @@ fun HomeScreen(
         recentlyWatchedVod.isNotEmpty() ||
         (simklConnected && simklWatchlistShelf.isNotEmpty()) ||
         recentChannels.isNotEmpty() ||
-        favoriteMovies.isNotEmpty() ||
-        favoriteShows.isNotEmpty()
+        groupedFavoriteMovies.isNotEmpty() ||
+        groupedFavoriteShows.isNotEmpty()
 
     var selectedVod by remember { mutableStateOf<VodItemEntity?>(null) }
     var detailHistory by remember { mutableStateOf<List<VodItemEntity>>(emptyList()) }
@@ -163,6 +176,7 @@ fun HomeScreen(
     var simklPickerVod by remember { mutableStateOf<VodItemEntity?>(null) }
     var longPressedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
     var longPressedGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
+    var detailsGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
     var pickingForGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
 
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
@@ -296,9 +310,8 @@ fun HomeScreen(
                                 cardWidth = sportCardWidth,
                                 timeFmt = timeFmt,
                                 onClick = {
-                                    val primary = entry.gameWithChannels.primaryChannel
-                                    if (primary != null) onWatchChannel(primary.channel)
-                                    else pickingForGame = entry.gameWithChannels
+                                    detailsGame = entry.gameWithChannels
+                                    onLoadGameDetails(entry.gameWithChannels.game)
                                 },
                                 onLongClick = { longPressedGame = entry.gameWithChannels }
                             )
@@ -407,6 +420,7 @@ fun HomeScreen(
                                 channel = channel,
                                 nowNext = recentChannelNowNextMap[channel.id],
                                 cardWidth = channelCardWidth,
+                                showChannelNumbers = showChannelNumbers,
                                 onClick = { onWatchChannel(channel) },
                                 onLongClick = { longPressedChannel = channel }
                             )
@@ -417,18 +431,18 @@ fun HomeScreen(
         }
 
         // 4. Favorite Movies
-        if (favoriteMovies.isNotEmpty()) {
+        if (groupedFavoriteMovies.isNotEmpty()) {
             item(key = "section_fav_movies") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HomeSectionHeader(
                         title = "Favorite Movies",
-                        subtitle = "${favoriteMovies.size} saved"
+                        subtitle = "${groupedFavoriteMovies.size} saved"
                     )
                     LazyRow(
                         contentPadding = shelfPadding,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(favoriteMovies, key = { "home_fav_m_${it.id}" }) { item ->
+                        items(groupedFavoriteMovies, key = { "home_fav_m_${it.id}" }) { item ->
                             HomeVodPosterCard(
                                 item = item,
                                 cardWidth = posterWidth,
@@ -449,18 +463,18 @@ fun HomeScreen(
         }
 
         // 5. Favorite Shows
-        if (favoriteShows.isNotEmpty()) {
+        if (groupedFavoriteShows.isNotEmpty()) {
             item(key = "section_fav_shows") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HomeSectionHeader(
                         title = "Favorite Shows",
-                        subtitle = "${favoriteShows.size} saved"
+                        subtitle = "${groupedFavoriteShows.size} saved"
                     )
                     LazyRow(
                         contentPadding = shelfPadding,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(favoriteShows, key = { "home_fav_s_${it.id}" }) { item ->
+                        items(groupedFavoriteShows, key = { "home_fav_s_${it.id}" }) { item ->
                             HomeVodPosterCard(
                                 item = item,
                                 cardWidth = posterWidth,
@@ -532,6 +546,28 @@ fun HomeScreen(
             currentMatch = matchedSimkl,
             onSelectStatus = { status -> onSetSimklWatchlistStatus(item, status) },
             onDismiss = { simklPickerVod = null }
+        )
+    }
+
+    detailsGame?.let { target ->
+        val liveTarget = sportsGames.firstOrNull { it.game.id == target.game.id } ?: target
+        com.peachystream.iptv.ui.components.SportsGameDetailsDialog(
+            item = liveTarget,
+            details = selectedGameDetails?.takeIf { it.gameId == liveTarget.game.id },
+            isLoading = isLoadingGameDetails,
+            onRefresh = { onLoadGameDetails(liveTarget.game) },
+            onWatchChannel = { ch ->
+                detailsGame = null
+                onClearGameDetails()
+                onWatchChannel(ch)
+            },
+            onOpenChannelPicker = {
+                pickingForGame = liveTarget
+            },
+            onDismiss = {
+                detailsGame = null
+                onClearGameDetails()
+            }
         )
     }
 
@@ -1077,6 +1113,7 @@ private fun HomeChannelCard(
     channel: ChannelEntity,
     nowNext: ChannelNowNext?,
     cardWidth: Dp,
+    showChannelNumbers: Boolean = true,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1161,11 +1198,13 @@ private fun HomeChannelCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = "#${channel.channelNumber}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PeachyColors.TextSecondary
-                        )
+                        if (showChannelNumbers) {
+                            Text(
+                                text = "#${channel.channelNumber}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PeachyColors.TextSecondary
+                            )
+                        }
                         if (channel.isFavorite) {
                             Icon(
                                 imageVector = Icons.Filled.Star,

@@ -24,7 +24,7 @@ import java.io.File
 
 @Serializable
 data class BackupPlayerSettings(
-    val autoPipEnabled: Boolean = true,
+    val autoPipEnabled: Boolean = false,
     val preferredResizeMode: Int = 0,
     val preferHardwareDecoder: Boolean = true,
     val defaultUserAgent: String = "PeachyStream/1.0 (Android; IPTV)",
@@ -35,6 +35,7 @@ data class BackupPlayerSettings(
     val autoSyncEpgEnabled: Boolean = false,
     val autoSyncEpgIntervalHours: Int = 12,
     val liveViewMode: String = "CARDS",
+    val showChannelNumbers: Boolean = true,
     val skipDbEnabled: Boolean = true,
     val autoSkipSegments: Boolean = false,
     val autoPlayNextEpisode: Boolean = true,
@@ -63,6 +64,7 @@ data class BackupChannelActivity(
     val name: String,
     val tvgId: String = "",
     val isFavorite: Boolean = false,
+    val favoriteOrder: Int = 0,
     val lastWatchedAt: Long = 0L
 )
 
@@ -188,7 +190,8 @@ object AppBackupCodec {
         liveSortOrder = s.liveSortOrder,
         moviesSortOrder = s.moviesSortOrder,
         showsSortOrder = s.showsSortOrder,
-        startupDestination = s.startupDestination
+        startupDestination = s.startupDestination,
+        showChannelNumbers = s.showChannelNumbers
     )
 
     fun fromBackupSettings(b: BackupPlayerSettings): PlayerSettings = PlayerSettings(
@@ -209,7 +212,8 @@ object AppBackupCodec {
         liveSortOrder = LiveSortOrder.fromKey(b.liveSortOrder).key,
         moviesSortOrder = VodSortOrder.fromKey(b.moviesSortOrder).key,
         showsSortOrder = VodSortOrder.fromKey(b.showsSortOrder).key,
-        startupDestination = StartupDestinationKeys.normalize(b.startupDestination)
+        startupDestination = StartupDestinationKeys.normalize(b.startupDestination),
+        showChannelNumbers = b.showChannelNumbers
     )
 }
 
@@ -251,7 +255,8 @@ class AppBackupManager(
                         name = ch.name,
                         tvgId = ch.tvgId,
                         isFavorite = ch.isFavorite,
-                        lastWatchedAt = ch.lastWatchedAt
+                        lastWatchedAt = ch.lastWatchedAt,
+                        favoriteOrder = ch.favoriteOrder
                     )
                 }
 
@@ -508,7 +513,8 @@ class AppBackupManager(
                     profileId = profileId,
                     streamUrl = act.streamUrl,
                     isFavorite = act.isFavorite,
-                    lastWatchedAt = act.lastWatchedAt
+                    lastWatchedAt = act.lastWatchedAt,
+                    favoriteOrder = act.favoriteOrder
                 )
             } else {
                 0
@@ -520,7 +526,8 @@ class AppBackupManager(
                     profileId = profileId,
                     name = act.name,
                     isFavorite = act.isFavorite,
-                    lastWatchedAt = act.lastWatchedAt
+                    lastWatchedAt = act.lastWatchedAt,
+                    favoriteOrder = act.favoriteOrder
                 )
                 if (byName > 0) appliedAnyChannel = true
             }

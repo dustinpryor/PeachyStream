@@ -85,6 +85,7 @@ import com.peachystream.iptv.data.search.UniversalSearchResults
 import com.peachystream.iptv.data.sports.GameStatus
 import com.peachystream.iptv.data.sports.SportGameWithChannels
 import com.peachystream.iptv.data.sports.SportsLeague
+import com.peachystream.iptv.data.vod.VodTitleGrouper
 import com.peachystream.iptv.ui.components.ChannelQuickActionsDialog
 import com.peachystream.iptv.ui.components.SportsGameQuickActionsDialog
 import com.peachystream.iptv.ui.components.VodQuickActionsDialog
@@ -152,8 +153,10 @@ fun UniversalSearchScreen(
 
     val visibleSports = if (showSports) results.sportsGames else emptyList()
     val visibleLive = if (showLive) results.liveChannels else emptyList()
-    val visibleMovies = if (showMovies) results.movies else emptyList()
-    val visibleShows = if (showShows) results.shows else emptyList()
+    val groupedMovieResults = remember(results.movies) { VodTitleGrouper.groupItems(results.movies) }
+    val groupedShowResults = remember(results.shows) { VodTitleGrouper.groupItems(results.shows) }
+    val visibleMovies = if (showMovies) groupedMovieResults else emptyList()
+    val visibleShows = if (showShows) groupedShowResults else emptyList()
     val visibleTotal = visibleSports.size + visibleLive.size + visibleMovies.size + visibleShows.size
 
     Column(
@@ -240,11 +243,11 @@ fun UniversalSearchScreen(
         ) {
             items(UniversalSearchFilter.entries, key = { it.name }) { filter ->
                 val count = when (filter) {
-                    UniversalSearchFilter.ALL -> results.totalCount
+                    UniversalSearchFilter.ALL -> results.sportsGames.size + results.liveChannels.size + groupedMovieResults.size + groupedShowResults.size
                     UniversalSearchFilter.SPORTS -> results.sportsGames.size
                     UniversalSearchFilter.LIVE_TV -> results.liveChannels.size
-                    UniversalSearchFilter.MOVIES -> results.movies.size
-                    UniversalSearchFilter.SHOWS -> results.shows.size
+                    UniversalSearchFilter.MOVIES -> groupedMovieResults.size
+                    UniversalSearchFilter.SHOWS -> groupedShowResults.size
                 }
                 val label = if (query.trim().length >= 2) "${filter.label} ($count)" else filter.label
                 FilterChip(
@@ -381,7 +384,7 @@ fun UniversalSearchScreen(
                         }
                     }
 
-                    // 3. Movies
+                    // 3. Movies (grouped across formats)
                     if (visibleMovies.isNotEmpty()) {
                         item(key = "header_movies") {
                             SearchSectionHeader(
@@ -393,27 +396,31 @@ fun UniversalSearchScreen(
                         if (selectedFilter == UniversalSearchFilter.ALL) {
                             item(key = "row_movies") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    items(visibleMovies, key = { "movie_card_${it.id}" }) { movie ->
+                                    items(visibleMovies, key = { "movie_card_${it.groupKey}" }) { group ->
                                         UniversalVodPosterCard(
-                                            item = movie,
-                                            onClick = { selectedVod = movie },
-                                            onLongClick = { longPressedVod = movie }
+                                            item = group.primaryItem,
+                                            displayTitle = group.displayTitle,
+                                            formatCount = group.variantCount,
+                                            onClick = { selectedVod = group.primaryItem },
+                                            onLongClick = { longPressedVod = group.primaryItem }
                                         )
                                     }
                                 }
                             }
                         } else {
-                            items(visibleMovies, key = { "movie_row_${it.id}" }) { movie ->
+                            items(visibleMovies, key = { "movie_row_${it.groupKey}" }) { group ->
                                 UniversalVodListRow(
-                                    item = movie,
-                                    onClick = { selectedVod = movie },
-                                    onLongClick = { longPressedVod = movie }
+                                    item = group.primaryItem,
+                                    displayTitle = group.displayTitle,
+                                    formatCount = group.variantCount,
+                                    onClick = { selectedVod = group.primaryItem },
+                                    onLongClick = { longPressedVod = group.primaryItem }
                                 )
                             }
                         }
                     }
 
-                    // 4. TV Shows
+                    // 4. TV Shows (grouped across formats)
                     if (visibleShows.isNotEmpty()) {
                         item(key = "header_shows") {
                             SearchSectionHeader(
@@ -425,21 +432,25 @@ fun UniversalSearchScreen(
                         if (selectedFilter == UniversalSearchFilter.ALL) {
                             item(key = "row_shows") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    items(visibleShows, key = { "show_card_${it.id}" }) { show ->
+                                    items(visibleShows, key = { "show_card_${it.groupKey}" }) { group ->
                                         UniversalVodPosterCard(
-                                            item = show,
-                                            onClick = { selectedVod = show },
-                                            onLongClick = { longPressedVod = show }
+                                            item = group.primaryItem,
+                                            displayTitle = group.displayTitle,
+                                            formatCount = group.variantCount,
+                                            onClick = { selectedVod = group.primaryItem },
+                                            onLongClick = { longPressedVod = group.primaryItem }
                                         )
                                     }
                                 }
                             }
                         } else {
-                            items(visibleShows, key = { "show_row_${it.id}" }) { show ->
+                            items(visibleShows, key = { "show_row_${it.groupKey}" }) { group ->
                                 UniversalVodListRow(
-                                    item = show,
-                                    onClick = { selectedVod = show },
-                                    onLongClick = { longPressedVod = show }
+                                    item = group.primaryItem,
+                                    displayTitle = group.displayTitle,
+                                    formatCount = group.variantCount,
+                                    onClick = { selectedVod = group.primaryItem },
+                                    onLongClick = { longPressedVod = group.primaryItem }
                                 )
                             }
                         }
@@ -867,6 +878,8 @@ private fun UniversalLiveChannelCard(
 @Composable
 private fun UniversalVodPosterCard(
     item: VodItemEntity,
+    displayTitle: String = item.name,
+    formatCount: Int = 1,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -893,7 +906,7 @@ private fun UniversalVodPosterCard(
                 if (!item.posterUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = item.posterUrl,
-                        contentDescription = item.name,
+                        contentDescription = displayTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -923,10 +936,27 @@ private fun UniversalVodPosterCard(
                         )
                     }
                 }
+                if (formatCount > 1) {
+                    Surface(
+                        color = PeachyColors.PeachPrimary.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "$formatCount formats",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PeachyColors.OnPrimary,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
             }
             Column(modifier = Modifier.padding(8.dp)) {
                 Text(
-                    text = item.name,
+                    text = displayTitle,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = PeachyColors.TextPrimary,
@@ -952,6 +982,8 @@ private fun UniversalVodPosterCard(
 @Composable
 private fun UniversalVodListRow(
     item: VodItemEntity,
+    displayTitle: String = item.name,
+    formatCount: Int = 1,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -984,7 +1016,7 @@ private fun UniversalVodListRow(
                 if (!item.posterUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = item.posterUrl,
-                        contentDescription = item.name,
+                        contentDescription = displayTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1000,21 +1032,24 @@ private fun UniversalVodListRow(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = item.name,
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = PeachyColors.TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                val subtitle = listOf(item.releaseYear, item.genre, item.categoryName)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" • ")
+                val subtitle = buildList {
+                    if (formatCount > 1) add("$formatCount formats")
+                    if (item.releaseYear.isNotBlank()) add(item.releaseYear)
+                    if (item.genre.isNotBlank()) add(item.genre)
+                    if (item.categoryName.isNotBlank()) add(item.categoryName)
+                }.joinToString(" • ")
                 if (subtitle.isNotBlank()) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = PeachyColors.TextSecondary,
+                        color = if (formatCount > 1) PeachyColors.PeachSoft else PeachyColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

@@ -188,6 +188,7 @@ fun ProfilesSettingsScreen(
     onDownloadUpdate: (AppUpdateInfo) -> Unit = {},
     onInstallUpdate: () -> Unit = {},
     onManageCategories: (CategoryScope) -> Unit = {},
+    onSetShowChannelNumbers: (Boolean) -> Unit = {},
     onSwitchProfile: (Long) -> Unit,
     onDeleteProfile: (Long) -> Unit,
     onSyncActive: () -> Unit,
@@ -681,6 +682,13 @@ fun ProfilesSettingsScreen(
                                     modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
                                 )
                             }
+                            HorizontalDivider(color = PeachyColors.BorderSubtle)
+                            SettingsToggleRow(
+                                title = "Show Channel Numbers",
+                                description = "Display #channel numbers next to channels in Live TV, EPG grid, Home, and Player",
+                                checked = playerSettings.showChannelNumbers,
+                                onToggle = onSetShowChannelNumbers
+                            )
                         }
                     }
                 }
@@ -811,8 +819,8 @@ fun ProfilesSettingsScreen(
                                 color = PeachyColors.TextPrimary
                             )
                             SettingsToggleRow(
-                                title = "Auto Picture-in-Picture (PiP)",
-                                description = "Minimize playing video to a floating window when leaving the app",
+                                title = "Picture-in-Picture on Home Button",
+                                description = "Shrink playing video into a floating PiP window when pressing Home (Off = exit app normally)",
                                 checked = playerSettings.autoPipEnabled,
                                 onToggle = onSetAutoPip
                             )

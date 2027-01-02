@@ -50,6 +50,9 @@ enum class DialogSelectKeyDecision {
  * Kept free of non-constant Android runtime calls so JVM unit tests can exercise them directly.
  */
 object TvRemoteKeyPolicy {
+    const val KEYCODE_BACK = 4
+    const val KEYCODE_DPAD_LEFT = 21
+    const val KEYCODE_DPAD_RIGHT = 22
     const val KEYCODE_DPAD_CENTER = 23
     const val KEYCODE_ENTER = 66
     const val KEYCODE_NUMPAD_ENTER = 160
@@ -58,6 +61,9 @@ object TvRemoteKeyPolicy {
 
     /** Deliberate TV remote hold duration before opening the press-and-hold popup menu. */
     const val TV_LONG_PRESS_TIMEOUT_MS = 850L
+
+    /** Hold duration on Back button to jump Live TV mini-preview straight back to fullscreen. */
+    const val TV_BACK_LONG_PRESS_TIMEOUT_MS = 650L
 
     /**
      * Grace window after a popup dialog opens during which bounced fresh Select/OK key-downs
@@ -71,11 +77,13 @@ object TvRemoteKeyPolicy {
             keyCode == KEYCODE_NUMPAD_ENTER ||
             keyCode == KEYCODE_BUTTON_A
 
+    fun isBackKeyCode(keyCode: Int): Boolean = keyCode == KEYCODE_BACK
+
     fun isContextMenuKeyCode(keyCode: Int): Boolean = keyCode == KEYCODE_MENU
 
     /**
      * Resolves Android TV Back button stepping on Live TV:
-     * Channels / EPG Guide -> Categories Sidebar -> Main Menu Rail -> default system Back.
+     * Channels / EPG Guide -> Categories Drawer/Sidebar -> Main Menu Rail -> default system Back.
      */
     fun resolveLiveTvBackAction(
         isTv: Boolean,
@@ -87,6 +95,27 @@ object TvRemoteKeyPolicy {
         return when {
             isGuideFocused -> LiveTvBackAction.FOCUS_CATEGORIES
             isCategoriesFocused && hasMainMenuRail -> LiveTvBackAction.FOCUS_MAIN_MENU
+            else -> LiveTvBackAction.PASS_THROUGH
+        }
+    }
+
+    /**
+     * Resolves Android TV Back button when the Categories sidebar auto-hides to maximize EPG width:
+     * - Guide focused (categories hidden) -> open & focus Categories drawer.
+     * - Categories visible & focused -> close Categories drawer & focus Main Menu rail.
+     */
+    fun resolveLiveTvBackActionWithDrawer(
+        isTv: Boolean,
+        categoriesVisible: Boolean,
+        isGuideFocused: Boolean,
+        isCategoriesFocused: Boolean,
+        hasMainMenuRail: Boolean
+    ): LiveTvBackAction {
+        if (!isTv) return LiveTvBackAction.PASS_THROUGH
+        return when {
+            !categoriesVisible && isGuideFocused -> LiveTvBackAction.FOCUS_CATEGORIES
+            categoriesVisible && isCategoriesFocused && hasMainMenuRail -> LiveTvBackAction.FOCUS_MAIN_MENU
+            categoriesVisible && isGuideFocused -> LiveTvBackAction.FOCUS_CATEGORIES
             else -> LiveTvBackAction.PASS_THROUGH
         }
     }
@@ -326,3 +355,79 @@ fun Modifier.peachyClickable(
             }
         )
 }
+
+/**
+ * Distinguishes a quick TV remote Back press from a deliberate 650 ms Back hold
+ * (used on Live TV to jump the playing mini-preview straight back to fullscreen).
+ */
+fun Modifier.onTvBackPressHandler(
+    enabled: Boolean,
+    canLongPress: Boolean,
+    onShortBack: () -> Unit,
+    onLongBack: () -> Unit
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val latestCanLongPress by rememberUpdatedState(canLongPress)
+    val latestOnShortBack by rememberUpdatedState(onShortBack)
+    val latestOnLongBack by rememberUpdatedState(onLongBack)
+    val state = remember {
+        object {
+            var backDown = false
+            var longTriggered = false
+            var holdJob: Job? = null
+            fun cancel() {
+                holdJob?.cancel()
+                holdJob = null
+                backDown = false
+                longTriggered = false
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { state.cancel() }
+    }
+
+    this.onPreviewKeyEvent { keyEvent ->
+        val native = keyEvent.nativeKeyEvent
+        if (!TvRemoteKeyPolicy.isBackKeyCode(native.keyCode)) {
+            return@onPreviewKeyEvent false
+        }
+        if (!latestCanLongPress) {
+            return@onPreviewKeyEvent false
+        }
+        when (keyEvent.type) {
+            KeyEventType.KeyDown -> {
+                if (native.repeatCount == 0) {
+                    state.cancel()
+                    state.backDown = true
+                    state.longTriggered = false
+                    state.holdJob = scope.launch {
+                        delay(TvRemoteKeyPolicy.TV_BACK_LONG_PRESS_TIMEOUT_MS)
+                        if (state.backDown && !state.longTriggered) {
+                            state.longTriggered = true
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            latestOnLongBack()
+                        }
+                    }
+                }
+                true
+            }
+
+            KeyEventType.KeyUp -> {
+                val wasDown = state.backDown
+                val wasLong = state.longTriggered
+                state.cancel()
+                if (wasDown && !wasLong) {
+                    latestOnShortBack()
+                }
+                true
+            }
+
+            else -> false
+        }
+    }
+}
+

@@ -32,6 +32,56 @@ object StreamingJsonArrayParser {
         }
     }
 
+    /**
+     * Streams a top-level JSON object and extracts ONLY the flat fields of a named nested object
+     * (e.g. `"user_info"` in Xtream `player_api.php`), stopping immediately once found so huge
+     * responses (such as panels that dump `available_channels` or megabytes of extra keys) use
+     * ~16 KB RAM and can never cause OutOfMemoryError.
+     *
+     * Returns `null` if the payload is not a JSON object or does not contain [targetKey].
+     */
+    fun extractNamedFlatObject(
+        inputStream: InputStream,
+        targetKey: String
+    ): Map<String, String>? {
+        val reader = PushbackReader(BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8), 16 * 1024), 4)
+        skipWhitespaceAndBom(reader)
+        val first = reader.read()
+        if (first != '{'.code) return null
+
+        while (true) {
+            skipWhitespace(reader)
+            val ch = reader.read()
+            if (ch == -1 || ch == '}'.code) return null
+            if (ch == ','.code) continue
+            if (ch != '"'.code) return null
+
+            val key = readString(reader)
+            skipWhitespace(reader)
+            val colon = reader.read()
+            if (colon != ':'.code) return null
+            skipWhitespace(reader)
+            val valStart = reader.read()
+            if (valStart == -1) return null
+
+            if (key == targetKey && valStart == '{'.code) {
+                val out = HashMap<String, String>(24)
+                readFlatObject(reader, out)
+                return out
+            } else {
+                when (valStart) {
+                    '"'.code -> skipString(reader)
+                    '{'.code -> skipComposite(reader, '{'.code, '}'.code)
+                    '['.code -> skipComposite(reader, '['.code, ']'.code)
+                    else -> {
+                        reader.unread(valStart)
+                        readPrimitiveToken(reader)
+                    }
+                }
+            }
+        }
+    }
+
     private fun parseArrayBody(
         reader: PushbackReader,
         fields: HashMap<String, String>,
@@ -206,6 +256,8 @@ object StreamingJsonArrayParser {
         skipComposite(reader, '{'.code, '}'.code)
     }
 
+    private const val MAX_STRING_FIELD_CHARS = 64 * 1024
+
     private fun readString(reader: PushbackReader): String {
         val sb = StringBuilder(32)
         while (true) {
@@ -214,15 +266,15 @@ object StreamingJsonArrayParser {
             if (ch == '\\'.code) {
                 val esc = reader.read()
                 if (esc == -1) break
-                when (esc) {
-                    '"'.code -> sb.append('"')
-                    '\\'.code -> sb.append('\\')
-                    '/'.code -> sb.append('/')
-                    'b'.code -> sb.append('\b')
-                    'f'.code -> sb.append('\u000C')
-                    'n'.code -> sb.append('\n')
-                    'r'.code -> sb.append('\r')
-                    't'.code -> sb.append('\t')
+                val decoded: Char? = when (esc) {
+                    '"'.code -> '"'
+                    '\\'.code -> '\\'
+                    '/'.code -> '/'
+                    'b'.code -> '\b'
+                    'f'.code -> '\u000C'
+                    'n'.code -> '\n'
+                    'r'.code -> '\r'
+                    't'.code -> '\t'
                     'u'.code -> {
                         val hex = CharArray(4)
                         var ok = true
@@ -235,13 +287,17 @@ object StreamingJsonArrayParser {
                             hex[i] = h.toChar()
                         }
                         if (ok) {
-                            val code = String(hex).toIntOrNull(16)
-                            if (code != null) sb.append(code.toChar())
+                            String(hex).toIntOrNull(16)?.toChar()
+                        } else {
+                            null
                         }
                     }
-                    else -> sb.append(esc.toChar())
+                    else -> esc.toChar()
                 }
-            } else {
+                if (decoded != null && sb.length < MAX_STRING_FIELD_CHARS) {
+                    sb.append(decoded)
+                }
+            } else if (sb.length < MAX_STRING_FIELD_CHARS) {
                 sb.append(ch.toChar())
             }
         }

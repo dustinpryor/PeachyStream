@@ -197,6 +197,9 @@ fun ChannelQuickActionsDialog(
     onWatchLive: () -> Unit,
     onPreviewChannel: (() -> Unit)? = null,
     onOpenCatchup: (() -> Unit)? = null,
+    onMoveFavoriteUp: (() -> Unit)? = null,
+    onMoveFavoriteDown: (() -> Unit)? = null,
+    onOpenReorderFavorites: (() -> Unit)? = null,
     onHideCategory: ((String) -> Unit)? = null,
     onJumpToNow: (() -> Unit)? = null,
     onDismiss: () -> Unit
@@ -228,6 +231,42 @@ fun ChannelQuickActionsDialog(
                     icon = Icons.Filled.Preview,
                     tint = PeachyColors.PeachSoft,
                     onClick = onPreviewChannel
+                )
+            )
+        }
+        if (channel.isFavorite && onMoveFavoriteUp != null) {
+            add(
+                QuickActionOption(
+                    id = "move_fav_up",
+                    label = "Move Up in Favorites",
+                    supportingText = "Shift earlier in your custom Favorites order",
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    tint = PeachyColors.AmberStar,
+                    onClick = onMoveFavoriteUp
+                )
+            )
+        }
+        if (channel.isFavorite && onMoveFavoriteDown != null) {
+            add(
+                QuickActionOption(
+                    id = "move_fav_down",
+                    label = "Move Down in Favorites",
+                    supportingText = "Shift later in your custom Favorites order",
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    tint = PeachyColors.AmberStar,
+                    onClick = onMoveFavoriteDown
+                )
+            )
+        }
+        if (channel.isFavorite && onOpenReorderFavorites != null) {
+            add(
+                QuickActionOption(
+                    id = "reorder_favorites",
+                    label = "Reorder Favorites List",
+                    supportingText = "Arrange your favorite channels in any order",
+                    icon = Icons.Filled.Tune,
+                    tint = PeachyColors.PeachPrimary,
+                    onClick = onOpenReorderFavorites
                 )
             )
         }

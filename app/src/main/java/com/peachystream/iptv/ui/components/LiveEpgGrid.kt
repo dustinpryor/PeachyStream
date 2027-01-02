@@ -54,6 +54,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -140,10 +143,26 @@ object EpgGridTimelineHelper {
         }
         return segments
     }
+
+    /**
+     * Computes horizontal start padding (in dp) so ongoing programs whose left edge has scrolled
+     * past the visible timeline edge keep their title nicely aligned inside the visible cell area.
+     */
+    fun computeStickyTitleStartPaddingDp(
+        segStartDp: Float,
+        segWidthDp: Float,
+        scrollOffsetDp: Float,
+        minVisibleContentDp: Float = 88f
+    ): Float {
+        if (scrollOffsetDp <= segStartDp || segWidthDp <= 0f) return 0f
+        val maxShift = (segWidthDp - minVisibleContentDp).coerceAtLeast(0f)
+        return (scrollOffsetDp - segStartDp).coerceIn(0f, maxShift)
+    }
 }
 
-private val CHANNEL_COL_WIDTH: Dp = 116.dp
-private val ROW_HEIGHT: Dp = 66.dp
+private val CHANNEL_COL_WIDTH: Dp = 122.dp
+private val ROW_HEIGHT_TV: Dp = 50.dp
+private val ROW_HEIGHT_TOUCH: Dp = 56.dp
 private val DP_PER_MINUTE: Dp = 3.2.dp
 
 @Composable
@@ -164,7 +183,9 @@ fun LiveEpgGridView(
     onToggleFavorite: (ChannelEntity) -> Unit,
     onChannelLongClick: ((ChannelEntity) -> Unit)? = null,
     onHideCategory: ((String) -> Unit)? = null,
+    onLeftEdgePressed: (() -> Unit)? = null,
     isTv: Boolean = false,
+    showChannelNumbers: Boolean = true,
     supportsLivePreview: Boolean = false,
     activePreviewChannelId: Long? = null,
     modifier: Modifier = Modifier
@@ -378,7 +399,7 @@ fun LiveEpgGridView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(if (isTv) 28.dp else 32.dp)
                 .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                 .background(PeachyColors.SurfaceElevated),
             verticalAlignment = Alignment.CenterVertically
@@ -452,8 +473,8 @@ fun LiveEpgGridView(
         // Scrollable Channel Rows
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isTv) 1.5.dp else 2.dp),
+            contentPadding = PaddingValues(bottom = 20.dp)
         ) {
             items(channels, key = { it.id }) { channel ->
                 val rawProgs = epgProgramsByChannelId[channel.id].orEmpty()
@@ -470,7 +491,9 @@ fun LiveEpgGridView(
                     horizontalScrollState = horizontalScrollState,
                     timeFmt = timeFmt,
                     isTv = isTv,
+                    showChannelNumbers = showChannelNumbers,
                     isPreviewing = supportsLivePreview && channel.id == activePreviewChannelId,
+                    onLeftEdgePressed = onLeftEdgePressed,
                     onWatchLive = { onWatchLive(channel) },
                     onOpenCatchup = { onOpenCatchup(channel) },
                     onToggleFavorite = { onToggleFavorite(channel) },
@@ -596,7 +619,9 @@ private fun EpgChannelTimelineRow(
     horizontalScrollState: androidx.compose.foundation.ScrollState,
     timeFmt: SimpleDateFormat,
     isTv: Boolean = false,
+    showChannelNumbers: Boolean = true,
     isPreviewing: Boolean = false,
+    onLeftEdgePressed: (() -> Unit)? = null,
     onWatchLive: () -> Unit,
     onOpenCatchup: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -604,6 +629,9 @@ private fun EpgChannelTimelineRow(
     onProgramClick: (EpgProgramEntity) -> Unit,
     onProgramLongClick: (EpgProgramEntity) -> Unit
 ) {
+    val density = LocalDensity.current
+    val scrollOffsetDp = with(density) { horizontalScrollState.value.toDp().value }
+    val rowHeight = if (isTv) ROW_HEIGHT_TV else ROW_HEIGHT_TOUCH
     val catchupCutoffMs = if (channel.catchupDays > 0) {
         nowMs - channel.catchupDays.coerceIn(1, 14) * 24L * 3600_000L
     } else {
@@ -613,11 +641,11 @@ private fun EpgChannelTimelineRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(ROW_HEIGHT)
+            .height(rowHeight)
             .background(PeachyColors.ObsidianBg),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Sticky Left Channel Cell
+        // Sticky Left Channel Cell (Left D-pad here reveals auto-hiding Categories panel on TV)
         Surface(
             color = if (isPreviewing) PeachyColors.PeachPrimary.copy(alpha = 0.16f) else PeachyColors.SurfaceDark,
             border = if (isPreviewing) BorderStroke(1.5.dp, PeachyColors.PeachPrimary) else null,
@@ -626,6 +654,24 @@ private fun EpgChannelTimelineRow(
                 .width(CHANNEL_COL_WIDTH)
                 .fillMaxHeight()
                 .padding(end = 3.dp)
+                .then(
+                    if (isTv && onLeftEdgePressed != null) {
+                        Modifier.onPreviewKeyEvent { keyEvent ->
+                            val native = keyEvent.nativeKeyEvent
+                            if (keyEvent.type == KeyEventType.KeyDown &&
+                                native.keyCode == TvRemoteKeyPolicy.KEYCODE_DPAD_LEFT &&
+                                native.repeatCount == 0
+                            ) {
+                                onLeftEdgePressed()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
                 .tvFocusHighlight(RoundedCornerShape(8.dp))
                 .peachyClickable(
                     onClick = onWatchLive,
@@ -635,12 +681,12 @@ private fun EpgChannelTimelineRow(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(if (isTv) 24.dp else 26.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(PeachyColors.SurfaceElevated),
                     contentAlignment = Alignment.Center
@@ -662,13 +708,16 @@ private fun EpgChannelTimelineRow(
                     }
                 }
                 Spacer(modifier = Modifier.width(5.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
                     Text(
                         text = channel.name,
                         style = MaterialTheme.typography.labelMedium,
                         color = PeachyColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     // Visual indicators only (no tiny nested focus traps — hold OK for Favorites & Catch-Up)
@@ -676,18 +725,28 @@ private fun EpgChannelTimelineRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = if (channel.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                            contentDescription = if (channel.isFavorite) "Favorite" else null,
-                            tint = if (channel.isFavorite) PeachyColors.AmberStar else PeachyColors.TextSecondary.copy(alpha = 0.55f),
-                            modifier = Modifier.size(12.dp)
-                        )
+                        if (showChannelNumbers && channel.channelNumber > 0) {
+                            Text(
+                                text = "#${channel.channelNumber}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PeachyColors.PeachSoft,
+                                maxLines = 1
+                            )
+                        }
+                        if (channel.isFavorite) {
+                            Icon(
+                                imageVector = Icons.Filled.Star,
+                                contentDescription = "Favorite",
+                                tint = PeachyColors.AmberStar,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
                         if (channel.catchupDays > 0) {
                             Icon(
                                 imageVector = Icons.Filled.Replay,
                                 contentDescription = "Catch-Up",
                                 tint = PeachyColors.PeachPrimary,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(11.dp)
                             )
                         }
                     }
@@ -707,8 +766,17 @@ private fun EpgChannelTimelineRow(
                     .width(totalTimelineWidth)
                     .fillMaxHeight()
             ) {
+                var runningStartDp = 0f
                 for (seg in segments) {
-                    val segWidth = (DP_PER_MINUTE * seg.durationMinutes).coerceAtLeast(18.dp)
+                    val segWidthDp = (DP_PER_MINUTE.value * seg.durationMinutes).coerceAtLeast(18f)
+                    val segWidth = segWidthDp.dp
+                    val stickyPadDp = EpgGridTimelineHelper.computeStickyTitleStartPaddingDp(
+                        segStartDp = runningStartDp,
+                        segWidthDp = segWidthDp,
+                        scrollOffsetDp = scrollOffsetDp
+                    )
+                    runningStartDp += segWidthDp
+
                     val prog = seg.program
                     if (prog == null) {
                         Box(
@@ -716,20 +784,20 @@ private fun EpgChannelTimelineRow(
                                 .width(segWidth)
                                 .fillMaxHeight()
                                 .padding(horizontal = 1.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(PeachyColors.SurfaceDark.copy(alpha = 0.55f))
-                                .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                .tvFocusHighlight(RoundedCornerShape(7.dp))
                                 .peachyClickable(
                                     onClick = onWatchLive,
                                     onLongClick = onChannelLongClick
                                 )
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(start = (8f + stickyPadDp).dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (segWidth >= 80.dp) {
                                 Text(
                                     text = if (isTv) {
-                                        "No guide data • OK to watch • Hold OK for options"
+                                        "No guide data • OK to watch"
                                     } else {
                                         "No guide data • Tap to watch live"
                                     },
@@ -760,19 +828,19 @@ private fun EpgChannelTimelineRow(
                                 .width(segWidth)
                                 .fillMaxHeight()
                                 .padding(horizontal = 1.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(bgColor)
                                 .border(
                                     width = if (isLiveNow) 1.2.dp else 0.7.dp,
                                     color = borderColor,
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(7.dp)
                                 )
-                                .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                .tvFocusHighlight(RoundedCornerShape(7.dp))
                                 .peachyClickable(
                                     onClick = { onProgramClick(prog) },
                                     onLongClick = { onProgramLongClick(prog) }
                                 )
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .padding(start = (8f + stickyPadDp).dp, end = 8.dp, top = 3.dp, bottom = 3.dp)
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxSize(),
@@ -807,13 +875,12 @@ private fun EpgChannelTimelineRow(
                                     )
                                 }
                                 if (segWidth >= 68.dp) {
-                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "${timeFmt.format(Date(prog.startTimeMs))} – ${timeFmt.format(Date(prog.endTimeMs))}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isLiveNow) PeachyColors.PeachSoft else PeachyColors.TextSecondary,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Clip
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }

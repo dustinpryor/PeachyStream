@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SimklWatchedEpisodeEntity::class,
         SimklPlaybackEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class PeachyDatabase : RoomDatabase() {
@@ -213,6 +213,12 @@ abstract class PeachyDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `channels` ADD COLUMN `favoriteOrder` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): PeachyDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -226,7 +232,8 @@ abstract class PeachyDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .fallbackToDestructiveMigration()
                     .build()

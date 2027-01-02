@@ -41,7 +41,7 @@ object StartupDestinationKeys {
 }
 
 data class PlayerSettings(
-    val autoPipEnabled: Boolean = true,
+    val autoPipEnabled: Boolean = false,
     val preferredResizeMode: Int = 0, // 0=FIT, 1=FILL, 2=ZOOM
     val preferHardwareDecoder: Boolean = true,
     val defaultUserAgent: String = "PeachyStream/1.0 (Android; IPTV)",
@@ -52,6 +52,7 @@ data class PlayerSettings(
     val autoSyncEpgEnabled: Boolean = false,
     val autoSyncEpgIntervalHours: Int = 12,
     val liveViewMode: String = "CARDS", // "CARDS" or "GRID"
+    val showChannelNumbers: Boolean = true,
     val skipDbEnabled: Boolean = true,
     val autoSkipSegments: Boolean = false,
     val autoPlayNextEpisode: Boolean = true,
@@ -86,7 +87,7 @@ class AppPreferences(private val context: Context) {
     val defaultLiveViewMode: String = LivePreviewPolicy.defaultLiveViewMode(isAndroidTv(context))
 
     private object Keys {
-        val AUTO_PIP = booleanPreferencesKey("auto_pip_enabled")
+        val AUTO_PIP = booleanPreferencesKey("auto_pip_on_home_enabled")
         val RESIZE_MODE = intPreferencesKey("preferred_resize_mode")
         val HARDWARE_DECODER = booleanPreferencesKey("prefer_hardware_decoder")
         val USER_AGENT = stringPreferencesKey("default_user_agent")
@@ -97,6 +98,7 @@ class AppPreferences(private val context: Context) {
         val AUTO_SYNC_EPG_ENABLED = booleanPreferencesKey("auto_sync_epg_enabled")
         val AUTO_SYNC_EPG_HOURS = intPreferencesKey("auto_sync_epg_hours")
         val LIVE_VIEW_MODE = stringPreferencesKey("live_view_mode")
+        val SHOW_CHANNEL_NUMBERS = booleanPreferencesKey("show_channel_numbers")
         val SKIP_DB_ENABLED = booleanPreferencesKey("skip_db_enabled")
         val AUTO_SKIP_SEGMENTS = booleanPreferencesKey("auto_skip_segments")
         val AUTO_PLAY_NEXT_EPISODE = booleanPreferencesKey("auto_play_next_episode")
@@ -121,7 +123,7 @@ class AppPreferences(private val context: Context) {
 
     val playerSettings: Flow<PlayerSettings> = context.settingsDataStore.data.map { prefs ->
         PlayerSettings(
-            autoPipEnabled = prefs[Keys.AUTO_PIP] ?: true,
+            autoPipEnabled = prefs[Keys.AUTO_PIP] ?: false,
             preferredResizeMode = prefs[Keys.RESIZE_MODE] ?: 0,
             preferHardwareDecoder = prefs[Keys.HARDWARE_DECODER] ?: true,
             defaultUserAgent = prefs[Keys.USER_AGENT] ?: "PeachyStream/1.0 (Android; IPTV)",
@@ -132,6 +134,7 @@ class AppPreferences(private val context: Context) {
             autoSyncEpgEnabled = prefs[Keys.AUTO_SYNC_EPG_ENABLED] ?: false,
             autoSyncEpgIntervalHours = (prefs[Keys.AUTO_SYNC_EPG_HOURS] ?: 12).coerceAtLeast(1),
             liveViewMode = prefs[Keys.LIVE_VIEW_MODE] ?: defaultLiveViewMode,
+            showChannelNumbers = prefs[Keys.SHOW_CHANNEL_NUMBERS] ?: true,
             skipDbEnabled = prefs[Keys.SKIP_DB_ENABLED] ?: true,
             autoSkipSegments = prefs[Keys.AUTO_SKIP_SEGMENTS] ?: false,
             autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT_EPISODE] ?: true,
@@ -206,6 +209,10 @@ class AppPreferences(private val context: Context) {
         context.settingsDataStore.edit { it[Keys.LIVE_VIEW_MODE] = normalized }
     }
 
+    suspend fun setShowChannelNumbers(show: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SHOW_CHANNEL_NUMBERS] = show }
+    }
+
     suspend fun setSkipDbEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.SKIP_DB_ENABLED] = enabled }
     }
@@ -252,6 +259,7 @@ class AppPreferences(private val context: Context) {
             prefs[Keys.AUTO_SYNC_EPG_ENABLED] = settings.autoSyncEpgEnabled
             prefs[Keys.AUTO_SYNC_EPG_HOURS] = settings.autoSyncEpgIntervalHours.coerceIn(1, 168)
             prefs[Keys.LIVE_VIEW_MODE] = if (settings.liveViewMode.equals("GRID", ignoreCase = true)) "GRID" else "CARDS"
+            prefs[Keys.SHOW_CHANNEL_NUMBERS] = settings.showChannelNumbers
             prefs[Keys.SKIP_DB_ENABLED] = settings.skipDbEnabled
             prefs[Keys.AUTO_SKIP_SEGMENTS] = settings.autoSkipSegments
             prefs[Keys.AUTO_PLAY_NEXT_EPISODE] = settings.autoPlayNextEpisode

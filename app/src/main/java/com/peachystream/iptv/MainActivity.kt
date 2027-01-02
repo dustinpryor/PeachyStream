@@ -57,8 +57,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -207,6 +209,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val authError by viewModel.authError.collectAsState()
 
     val channels by viewModel.channels.collectAsState()
+    val favoriteChannelsOrdered by viewModel.favoriteChannelsOrdered.collectAsState()
     val totalChannels by viewModel.totalFilteredChannels.collectAsState()
     val channelCategories by viewModel.channelCategories.collectAsState()
     val allChannelCategories by viewModel.allChannelCategories.collectAsState()
@@ -229,6 +232,8 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val sportsPreferences by viewModel.sportsPreferences.collectAsState()
     val selectedLeague by viewModel.selectedLeague.collectAsState()
     val isRefreshingSports by viewModel.isRefreshingSports.collectAsState()
+    val selectedGameDetails by viewModel.selectedGameDetails.collectAsState()
+    val isLoadingGameDetails by viewModel.isLoadingGameDetails.collectAsState()
     val universalSearchQuery by viewModel.universalSearchQuery.collectAsState()
     val universalSearchResults by viewModel.universalSearchResults.collectAsState()
 
@@ -376,7 +381,13 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
         )
     }
 
-    val playMovie: (com.peachystream.iptv.data.local.VodItemEntity, Boolean) -> Unit = { movie, fromStart ->
+    val uiScope = rememberCoroutineScope()
+    var pendingFormatPickerTitle by remember { mutableStateOf<String?>(null) }
+    var pendingFormatPickerAction by remember { mutableStateOf("Choose format to play") }
+    var pendingFormatVariants by remember { mutableStateOf<List<com.peachystream.iptv.data.vod.VodFormatVariant>>(emptyList()) }
+    var pendingFormatOnSelect by remember { mutableStateOf<((com.peachystream.iptv.data.local.VodItemEntity) -> Unit)?>(null) }
+
+    val launchMovieIntent: (com.peachystream.iptv.data.local.VodItemEntity, Boolean) -> Unit = { movie, fromStart ->
         val resumePosition = if (fromStart) {
             0L
         } else {
@@ -400,7 +411,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
         )
     }
 
-    val playEpisode: (
+    val launchEpisodeIntent: (
         com.peachystream.iptv.data.local.VodItemEntity,
         com.peachystream.iptv.data.local.SeriesEpisodeEntity,
         Boolean
@@ -430,14 +441,56 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
         )
     }
 
+    val playMovie: (com.peachystream.iptv.data.local.VodItemEntity, Boolean) -> Unit = { movie, fromStart ->
+        uiScope.launch {
+            val variants = viewModel.findVodFormatVariants(movie)
+            if (variants.size > 1) {
+                pendingFormatPickerTitle = com.peachystream.iptv.data.vod.VodTitleGrouper.cleanDisplayTitle(movie.name)
+                pendingFormatPickerAction = if (fromStart) "Choose format to start over" else "Choose format to play"
+                pendingFormatVariants = variants
+                pendingFormatOnSelect = { chosen -> launchMovieIntent(chosen, fromStart) }
+            } else {
+                launchMovieIntent(movie, fromStart)
+            }
+        }
+    }
+
+    val playEpisode: (
+        com.peachystream.iptv.data.local.VodItemEntity,
+        com.peachystream.iptv.data.local.SeriesEpisodeEntity,
+        Boolean
+    ) -> Unit = { series, ep, fromStart ->
+        uiScope.launch {
+            val variants = viewModel.findVodFormatVariants(series)
+            if (variants.size > 1) {
+                pendingFormatPickerTitle = com.peachystream.iptv.data.vod.VodTitleGrouper.cleanDisplayTitle(series.name)
+                pendingFormatPickerAction = "Choose format for S%02dE%02d".format(ep.seasonNumber, ep.episodeNumber)
+                pendingFormatVariants = variants
+                pendingFormatOnSelect = { chosenSeries ->
+                    uiScope.launch {
+                        val resolvedEp = viewModel.resolveEpisodeInSeriesVariant(chosenSeries, ep)
+                        launchEpisodeIntent(chosenSeries, resolvedEp, fromStart)
+                    }
+                }
+            } else {
+                launchEpisodeIntent(series, ep, fromStart)
+            }
+        }
+    }
+
     val contentBody: @Composable (Modifier) -> Unit = { mod ->
         when (currentDestination) {
             MainDestination.HOME -> HomeScreen(
                 activeProfileName = activeProfile?.name.orEmpty(),
                 isTv = isTv,
+                showChannelNumbers = playerSettings.showChannelNumbers,
                 sportsGames = sportsGames,
                 sportsPreferences = sportsPreferences,
                 sportsChannelSearchResults = sportsSearchResults,
+                selectedGameDetails = selectedGameDetails,
+                isLoadingGameDetails = isLoadingGameDetails,
+                onLoadGameDetails = { viewModel.loadGameDetails(it) },
+                onClearGameDetails = { viewModel.clearGameDetails() },
                 recentlyWatchedMovies = recentlyWatchedMovies,
                 recentlyWatchedShows = recentlyWatchedShows,
                 recentlyWatchedChannels = recentlyWatchedChannels,
@@ -498,7 +551,11 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 hiddenCategoryCount = hiddenChannelCategories.size,
                 filterState = liveFilter,
                 sortOrder = LiveSortOrder.fromKey(playerSettings.liveSortOrder),
+                showChannelNumbers = playerSettings.showChannelNumbers,
+                favoriteChannels = favoriteChannelsOrdered,
                 onSelectSortOrder = { viewModel.setLiveSortOrder(it) },
+                onSaveFavoriteOrder = { orderedIds -> viewModel.saveFavoriteChannelOrder(orderedIds) },
+                onMoveFavoriteChannel = { chId, delta -> viewModel.moveFavoriteChannel(chId, delta) },
                 nowNextMap = nowNextMap,
                 liveViewMode = playerSettings.liveViewMode,
                 epgGridProgramsByChannelId = epgGridData.programsByChannelId,
@@ -591,6 +648,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 selectedLeague = selectedLeague,
                 isRefreshing = isRefreshingSports,
                 isTv = isTv,
+                selectedGameDetails = selectedGameDetails,
+                isLoadingGameDetails = isLoadingGameDetails,
+                onLoadGameDetails = { viewModel.loadGameDetails(it) },
+                onClearGameDetails = { viewModel.clearGameDetails() },
                 onSearchChannels = { viewModel.searchSportsPickerChannels(it) },
                 onSelectLeague = { viewModel.selectLeagueFilter(it) },
                 onSetLeagueHidden = { league, hidden -> viewModel.setSportsLeagueHidden(league, hidden) },
@@ -787,6 +848,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onDownloadUpdate = { viewModel.downloadAppUpdate(it) },
                 onInstallUpdate = { viewModel.installReadyUpdate(context) },
                 onManageCategories = { scope -> manageCategoriesScope = scope },
+                onSetShowChannelNumbers = { viewModel.setShowChannelNumbers(it) },
                 onSwitchProfile = { viewModel.switchProfile(it) },
                 onDeleteProfile = { viewModel.deleteProfile(it) },
                 onSyncActive = { viewModel.syncActiveProfile() },
@@ -942,6 +1004,26 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
             hiddenCategories = hiddenCats,
             onApplyChanges = { toHide, toShow -> viewModel.applyCategoryVisibilityChanges(scope, toHide, toShow) },
             onDismiss = { manageCategoriesScope = null }
+        )
+    }
+
+    if (pendingFormatPickerTitle != null && pendingFormatVariants.isNotEmpty() && pendingFormatOnSelect != null) {
+        com.peachystream.iptv.ui.components.VodFormatPickerDialog(
+            title = pendingFormatPickerTitle.orEmpty(),
+            variants = pendingFormatVariants,
+            actionLabel = pendingFormatPickerAction,
+            onSelectVariant = { chosen ->
+                val callback = pendingFormatOnSelect
+                pendingFormatPickerTitle = null
+                pendingFormatVariants = emptyList()
+                pendingFormatOnSelect = null
+                callback?.invoke(chosen)
+            },
+            onDismiss = {
+                pendingFormatPickerTitle = null
+                pendingFormatVariants = emptyList()
+                pendingFormatOnSelect = null
+            }
         )
     }
 

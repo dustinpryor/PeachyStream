@@ -45,12 +45,19 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
     }
 
     fun normalizeServerUrl(rawUrl: String): String {
-        val trimmed = rawUrl.trim().trimEnd('/')
-        return if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) return ""
+        val withScheme = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
             trimmed
         } else {
             "http://$trimmed"
         }
+        // Strip accidental query strings or pasted Xtream/M3U PHP endpoints (e.g. /get.php?... or /player_api.php?...)
+        val withoutQuery = withScheme.substringBefore('?').substringBefore('#').trimEnd('/')
+        val cleaned = withoutQuery
+            .replace(Regex("""/(?:player_api|panel_api|get|xmltv)\.php$""", RegexOption.IGNORE_CASE), "")
+            .trimEnd('/')
+        return cleaned.ifBlank { withoutQuery }
     }
 
     fun buildXmltvUrl(serverUrl: String, username: String, password: String): String {
@@ -65,21 +72,22 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
     ): XtreamAccountInfo = withContext(Dispatchers.IO) {
         val base = normalizeServerUrl(serverUrl)
         val url = "$base/player_api.php?username=${enc(username)}&password=${enc(password)}"
-        val root = fetchSmallJsonObject(url)
-        val userInfo = root["user_info"] as? JsonObject
-            ?: throw IllegalStateException("Invalid Xtream Codes response: missing user_info")
+        val userInfo = fetchXtreamUserInfoStreaming(url)
+            ?: throw IllegalStateException(
+                "Invalid Xtream Codes response: missing user_info. Double-check the server URL (e.g. http://host:port) and credentials."
+            )
 
-        val authFlag = userInfo["auth"].asStringOrEmpty()
+        val authFlag = userInfo["auth"].orEmpty()
         if (authFlag == "0") {
             throw IllegalStateException("Xtream Codes authentication failed. Check username or password.")
         }
 
         XtreamAccountInfo(
-            username = userInfo["username"].asStringOrEmpty().ifBlank { username },
-            status = userInfo["status"].asStringOrEmpty().ifBlank { "Active" },
-            expiryEpochSec = userInfo["exp_date"].asStringOrEmpty().toLongOrNull(),
-            maxConnections = userInfo["max_connections"].asStringOrEmpty().ifBlank { "1" },
-            activeConnections = userInfo["active_cons"].asStringOrEmpty().ifBlank { "0" }
+            username = userInfo["username"].orEmpty().ifBlank { username },
+            status = userInfo["status"].orEmpty().ifBlank { "Active" },
+            expiryEpochSec = userInfo["exp_date"]?.toLongOrNull(),
+            maxConnections = userInfo["max_connections"].orEmpty().ifBlank { "1" },
+            activeConnections = userInfo["active_cons"].orEmpty().ifBlank { "0" }
         )
     }
 
@@ -896,12 +904,65 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
         return total
     }
 
-    private fun fetchSmallJsonObject(url: String): JsonObject {
-        okHttpClient.newCall(buildRequest(url)).execute().use { resp ->
+    private fun fetchXtreamUserInfoStreaming(url: String): Map<String, String>? {
+        val call = okHttpClient.newCall(buildRequest(url))
+        call.execute().use { resp ->
             if (!resp.isSuccessful) {
                 throw IllegalStateException("Xtream request failed with HTTP ${resp.code}")
             }
-            val body = resp.body?.string().orEmpty()
+            val rawStream = resp.body?.byteStream()
+                ?: throw IllegalStateException("Empty Xtream server response")
+            val buffered = java.io.BufferedInputStream(rawStream, 16 * 1024)
+            buffered.mark(256)
+            val probeBytes = ByteArray(128)
+            val probeRead = buffered.read(probeBytes)
+            buffered.reset()
+            if (probeRead > 0) {
+                val head = String(probeBytes, 0, probeRead, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+                if (head.startsWith("#EXTM3U", ignoreCase = true)) {
+                    call.cancel()
+                    throw IllegalStateException(
+                        "Server returned an M3U playlist instead of Xtream API JSON. Use the M3U URL login tab or enter only the base Xtream server URL (e.g. http://host:port)."
+                    )
+                }
+                if (head.startsWith("<html", ignoreCase = true) || head.startsWith("<!doctype", ignoreCase = true)) {
+                    call.cancel()
+                    throw IllegalStateException(
+                        "Server returned an HTML webpage instead of Xtream API JSON. Verify the server URL and port."
+                    )
+                }
+            }
+            val result = StreamingJsonArrayParser.extractNamedFlatObject(buffered, "user_info")
+            // Cancel immediately so we don't drain hundreds of megabytes if the panel appended extra catalog data
+            call.cancel()
+            return result
+        }
+    }
+
+    private fun fetchSmallJsonObject(url: String, maxBytes: Int = MAX_SMALL_JSON_BYTES): JsonObject {
+        val call = okHttpClient.newCall(buildRequest(url))
+        call.execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("Xtream request failed with HTTP ${resp.code}")
+            }
+            val stream = resp.body?.byteStream()
+                ?: throw IllegalStateException("Empty Xtream response")
+            val buffer = ByteArray(8 * 1024)
+            val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+            var total = 0
+            while (true) {
+                val n = stream.read(buffer)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) {
+                    call.cancel()
+                    throw IllegalStateException(
+                        "Server response exceeded ${maxBytes / (1024 * 1024)} MB safety limit."
+                    )
+                }
+                out.write(buffer, 0, n)
+            }
+            val body = out.toString(Charsets.UTF_8.name())
             return json.parseToJsonElement(body).jsonObject
         }
     }
@@ -982,5 +1043,6 @@ class XtreamApiClient(private val okHttpClient: OkHttpClient) {
     companion object {
         private const val BATCH_SIZE = 1500
         const val INITIAL_ENTRY_BATCH_SIZE = 150
+        private const val MAX_SMALL_JSON_BYTES = 12 * 1024 * 1024
     }
 }

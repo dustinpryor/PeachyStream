@@ -274,6 +274,26 @@ class IptvRepository(
     fun observeRecentFavorites(profileId: Long, vodType: VodType, hideAdult: Boolean, limit: Int = 10): Flow<List<VodItemEntity>> =
         vodDao.observeRecentFavorites(profileId, vodType.name, hideAdult, limit)
 
+    suspend fun findVodFormatVariants(
+        profileId: Long,
+        item: VodItemEntity,
+        hideAdult: Boolean
+    ): List<com.peachystream.iptv.data.vod.VodFormatVariant> = withContext(Dispatchers.IO) {
+        val clean = com.peachystream.iptv.data.vod.VodTitleGrouper.cleanDisplayTitle(item.name)
+        val tokens = clean.split(Regex("""[^A-Za-z0-9]+""")).filter { it.length >= 3 }
+        val keyword = tokens.maxByOrNull { it.length } ?: clean.trim()
+        if (keyword.isBlank()) {
+            return@withContext listOf(com.peachystream.iptv.data.vod.VodTitleGrouper.extractFormatVariant(item))
+        }
+        val candidates = vodDao.findCandidateVariants(
+            profileId = profileId,
+            vodType = item.vodType,
+            keyword = keyword,
+            hideAdult = hideAdult
+        )
+        com.peachystream.iptv.data.vod.VodTitleGrouper.findVariantsFor(item, candidates)
+    }
+
     fun observeEpgWindowCapped(
         profileId: Long,
         windowStartMs: Long,
@@ -968,7 +988,11 @@ class IptvRepository(
                     .map { it.streamUrl }
                     .toSet()
 
-                val favChannels = channelDao.getFavoriteStreamUrls(profileId).toSet()
+                val favChannelEntities = channelDao.getFavoriteChannelsOrdered(profileId, hideAdult = false)
+                val favChannels = favChannelEntities.map { it.streamUrl }.toSet()
+                val favOrderByUrl = favChannelEntities
+                    .filter { it.favoriteOrder > 0 && it.streamUrl.isNotBlank() }
+                    .associate { it.streamUrl to it.favoriteOrder }
                 val recentlyWatched = channelDao.getRecentlyWatchedSnapshot(profileId, limit = 100)
                     .associate { it.streamUrl to it.lastWatchedAt }
 
@@ -995,6 +1019,9 @@ class IptvRepository(
                         for ((chUrl, ts) in recentlyWatched) {
                             channelDao.updateLastWatchedByStreamUrl(profileId, chUrl, ts)
                         }
+                        for ((chUrl, order) in favOrderByUrl) {
+                            channelDao.updateFavoriteOrderByStreamUrl(profileId, chUrl, order)
+                        }
                         restoreVodUserStateToItems(profileId)
                     }
 
@@ -1012,6 +1039,9 @@ class IptvRepository(
                         seriesCount = counts.third
                         for ((chUrl, ts) in recentlyWatched) {
                             channelDao.updateLastWatchedByStreamUrl(profileId, chUrl, ts)
+                        }
+                        for ((chUrl, order) in favOrderByUrl) {
+                            channelDao.updateFavoriteOrderByStreamUrl(profileId, chUrl, order)
                         }
                         restoreVodUserStateToItems(profileId)
                     }
@@ -1047,6 +1077,9 @@ class IptvRepository(
                                     channelDao.promoteStagedForProfile(stagingId, profileId)
                                     for ((chUrl, ts) in recentlyWatched) {
                                         channelDao.updateLastWatchedByStreamUrl(profileId, chUrl, ts)
+                                    }
+                                    for ((chUrl, order) in favOrderByUrl) {
+                                        channelDao.updateFavoriteOrderByStreamUrl(profileId, chUrl, order)
                                     }
                                 } else {
                                     channelDao.deleteForProfile(stagingId)
@@ -1357,7 +1390,47 @@ class IptvRepository(
         }
 
     suspend fun toggleChannelFavorite(channelId: Long, isFavorite: Boolean) = withContext(Dispatchers.IO) {
-        channelDao.setFavorite(channelId, isFavorite)
+        val ch = channelDao.getChannelById(channelId)
+        if (isFavorite && ch != null) {
+            val nextOrder = if (ch.favoriteOrder > 0) ch.favoriteOrder else (channelDao.getMaxFavoriteOrder(ch.profileId) + 1)
+            channelDao.setFavoriteWithOrder(channelId, true, nextOrder)
+        } else {
+            channelDao.setFavoriteWithOrder(channelId, false, 0)
+        }
+    }
+
+    suspend fun getFavoriteChannelsOrdered(profileId: Long, hideAdult: Boolean): List<ChannelEntity> =
+        withContext(Dispatchers.IO) {
+            channelDao.getFavoriteChannelsOrdered(profileId, hideAdult)
+        }
+
+    suspend fun saveFavoriteChannelOrder(orderedChannelIds: List<Long>) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            orderedChannelIds.forEachIndexed { idx, channelId ->
+                channelDao.updateFavoriteOrder(channelId, idx + 1)
+            }
+        }
+    }
+
+    suspend fun moveFavoriteChannel(
+        profileId: Long,
+        channelId: Long,
+        delta: Int,
+        hideAdult: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val ordered = channelDao.getFavoriteChannelsOrdered(profileId, hideAdult).toMutableList()
+        val currentIdx = ordered.indexOfFirst { it.id == channelId }
+        if (currentIdx < 0) return@withContext false
+        val targetIdx = (currentIdx + delta).coerceIn(0, ordered.lastIndex)
+        if (targetIdx == currentIdx) return@withContext false
+        val moved = ordered.removeAt(currentIdx)
+        ordered.add(targetIdx, moved)
+        db.withTransaction {
+            ordered.forEachIndexed { idx, ch ->
+                channelDao.updateFavoriteOrder(ch.id, idx + 1)
+            }
+        }
+        true
     }
 
     suspend fun markChannelWatched(channelId: Long) = withContext(Dispatchers.IO) {

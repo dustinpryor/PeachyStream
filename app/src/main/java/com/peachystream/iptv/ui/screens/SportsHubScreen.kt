@@ -82,12 +82,15 @@ import coil.compose.AsyncImage
 import com.peachystream.iptv.data.local.ChannelEntity
 import com.peachystream.iptv.data.local.SportsHubPreferences
 import com.peachystream.iptv.data.sports.GameStatus
+import com.peachystream.iptv.data.sports.SportGame
+import com.peachystream.iptv.data.sports.SportGameDetails
 import com.peachystream.iptv.data.sports.SportGameWithChannels
 import com.peachystream.iptv.data.sports.SportsChannelMatcher
 import com.peachystream.iptv.data.sports.SportsDateWindow
 import com.peachystream.iptv.data.sports.SportsHubOrganizer
 import com.peachystream.iptv.data.sports.SportsLeague
 import com.peachystream.iptv.data.sports.SportsTeamDirectory
+import com.peachystream.iptv.ui.components.SportsGameDetailsDialog
 import com.peachystream.iptv.ui.components.SportsGameQuickActionsDialog
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
@@ -104,6 +107,10 @@ fun SportsHubScreen(
     selectedLeague: SportsLeague?,
     isRefreshing: Boolean,
     isTv: Boolean = false,
+    selectedGameDetails: SportGameDetails? = null,
+    isLoadingGameDetails: Boolean = false,
+    onLoadGameDetails: (SportGame) -> Unit = {},
+    onClearGameDetails: () -> Unit = {},
     onSearchChannels: (String) -> Unit,
     onSelectLeague: (SportsLeague?) -> Unit,
     onSetLeagueHidden: (SportsLeague, Boolean) -> Unit,
@@ -117,6 +124,7 @@ fun SportsHubScreen(
 ) {
     var liveOnly by remember { mutableStateOf(false) }
     var selectedDayOffset by remember { mutableIntStateOf(0) }
+    var detailsGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
     var pickingForGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
     var longPressedGame by remember { mutableStateOf<SportGameWithChannels?>(null) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
@@ -470,6 +478,10 @@ fun SportsHubScreen(
                         item = item,
                         isFavoriteTeamGame = isFavTeamGame,
                         isFavoriteLeagueGame = isFavLeagueGame,
+                        onOpenDetails = {
+                            detailsGame = item
+                            onLoadGameDetails(item.game)
+                        },
                         onWatchPrimary = { ch -> onWatchChannel(ch) },
                         onOpenChannelPicker = { pickingForGame = item },
                         onLongClick = { longPressedGame = item }
@@ -492,6 +504,10 @@ fun SportsHubScreen(
                         item = item,
                         isFavoriteTeamGame = isFavTeamGame,
                         isFavoriteLeagueGame = isFavLeagueGame,
+                        onOpenDetails = {
+                            detailsGame = item
+                            onLoadGameDetails(item.game)
+                        },
                         onWatchPrimary = { ch -> onWatchChannel(ch) },
                         onOpenChannelPicker = { pickingForGame = item },
                         onLongClick = { longPressedGame = item }
@@ -499,6 +515,29 @@ fun SportsHubScreen(
                 }
             }
         }
+    }
+
+    detailsGame?.let { target ->
+        // Keep detailsGame in sync with latest scores/channels if refreshed
+        val liveTarget = games.firstOrNull { it.game.id == target.game.id } ?: target
+        SportsGameDetailsDialog(
+            item = liveTarget,
+            details = selectedGameDetails?.takeIf { it.gameId == liveTarget.game.id },
+            isLoading = isLoadingGameDetails,
+            onRefresh = { onLoadGameDetails(liveTarget.game) },
+            onWatchChannel = { ch ->
+                detailsGame = null
+                onClearGameDetails()
+                onWatchChannel(ch)
+            },
+            onOpenChannelPicker = {
+                pickingForGame = liveTarget
+            },
+            onDismiss = {
+                detailsGame = null
+                onClearGameDetails()
+            }
+        )
     }
 
     longPressedGame?.let { target ->
@@ -554,6 +593,7 @@ private fun SportGameCard(
     item: SportGameWithChannels,
     isFavoriteTeamGame: Boolean,
     isFavoriteLeagueGame: Boolean,
+    onOpenDetails: () -> Unit,
     onWatchPrimary: (ChannelEntity) -> Unit,
     onOpenChannelPicker: () -> Unit,
     onLongClick: () -> Unit
@@ -570,9 +610,7 @@ private fun SportGameCard(
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(18.dp))
             .peachyClickable(
-                onClick = {
-                    if (primary != null) onWatchPrimary(primary.channel) else onOpenChannelPicker()
-                },
+                onClick = onOpenDetails,
                 onLongClick = onLongClick
             )
     ) {

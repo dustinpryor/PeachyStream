@@ -254,6 +254,324 @@ class SportsFeedClient(private val okHttpClient: OkHttpClient) {
         return networks.toList()
     }
 
+    private data class CachedStandings(
+        val fetchedAtMs: Long,
+        val groups: List<SportStandingGroup>
+    )
+
+    private val standingsCache = java.util.concurrent.ConcurrentHashMap<SportsLeague, CachedStandings>()
+
+    suspend fun fetchGameDetails(game: SportGame): SportGameDetails = withContext(Dispatchers.IO) {
+        val path = game.league.espnPath
+        val eventId = game.espnEventId()
+        coroutineScope {
+            val summaryDeferred = async {
+                if (path != null && eventId != null) {
+                    val url = "https://site.api.espn.com/apis/site/v2/sports/$path/summary?event=$eventId"
+                    fetchRawJson(url)?.let { parseEspnSummaryJson(it, game) }
+                } else {
+                    null
+                }
+            }
+            val standingsDeferred = async {
+                fetchLeagueStandings(game.league)
+            }
+            val summary = summaryDeferred.await()
+            val standings = standingsDeferred.await()
+            (summary ?: SportGameDetails(
+                gameId = game.id,
+                league = game.league,
+                venue = game.venue
+            )).copy(standings = standings)
+        }
+    }
+
+    suspend fun fetchLeagueStandings(league: SportsLeague): List<SportStandingGroup> = withContext(Dispatchers.IO) {
+        val path = league.espnPath ?: return@withContext emptyList()
+        if (league == SportsLeague.UFC) return@withContext emptyList()
+        val now = System.currentTimeMillis()
+        standingsCache[league]?.let { cached ->
+            if (now - cached.fetchedAtMs < 10 * 60_000L && cached.groups.isNotEmpty()) {
+                return@withContext cached.groups
+            }
+        }
+        val url = "https://site.api.espn.com/apis/v2/sports/$path/standings"
+        val parsed = fetchRawJson(url)?.let { parseEspnStandingsJson(it, league) }.orEmpty()
+        if (parsed.isNotEmpty()) {
+            standingsCache[league] = CachedStandings(now, parsed)
+        }
+        parsed
+    }
+
+    private fun fetchRawJson(url: String): String? {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "PeachyStream/1.0 (Android)")
+            .build()
+        return runCatching {
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.body?.string()?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
+
+    fun parseEspnSummaryJson(rawJson: String, game: SportGame): SportGameDetails {
+        val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
+            ?: return SportGameDetails(gameId = game.id, league = game.league, venue = game.venue)
+
+        val header = root["header"] as? JsonObject
+        val comp = (header?.get("competitions") as? JsonArray)?.firstOrNull() as? JsonObject
+        val competitors = (comp?.get("competitors") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val awayComp = competitors.firstOrNull { it["homeAway"].str().equals("away", ignoreCase = true) }
+            ?: competitors.getOrNull(1)
+        val homeComp = competitors.firstOrNull { it["homeAway"].str().equals("home", ignoreCase = true) }
+            ?: competitors.getOrNull(0)
+
+        fun extractRecord(c: JsonObject?): String {
+            val recs = (c?.get("record") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+            return recs.firstOrNull { it["type"].str().equals("total", ignoreCase = true) }?.get("summary").str()
+                .ifBlank { recs.firstOrNull()?.get("summary").str() }
+        }
+
+        val awayRecord = extractRecord(awayComp)
+        val homeRecord = extractRecord(homeComp)
+
+        // Period linescores
+        val awayLine = (awayComp?.get("linescores") as? JsonArray)
+            ?.mapNotNull { (it as? JsonObject)?.get("displayValue").str().takeIf { v -> v.isNotBlank() } }
+            .orEmpty()
+        val homeLine = (homeComp?.get("linescores") as? JsonArray)
+            ?.mapNotNull { (it as? JsonObject)?.get("displayValue").str().takeIf { v -> v.isNotBlank() } }
+            .orEmpty()
+        val periodCount = maxOf(awayLine.size, homeLine.size)
+        val lineScore = if (periodCount > 0) {
+            val labels = (1..periodCount).map { idx ->
+                when (game.league) {
+                    SportsLeague.NBA, SportsLeague.NFL -> if (idx <= 4) "Q$idx" else "OT${idx - 4}"
+                    SportsLeague.NHL -> if (idx <= 3) "P$idx" else "OT"
+                    SportsLeague.MLB -> idx.toString()
+                    else -> if (idx <= 2) "H$idx" else "ET"
+                }
+            }
+            SportLineScore(
+                periodLabels = labels,
+                awayValues = (0 until periodCount).map { awayLine.getOrElse(it) { "-" } },
+                homeValues = (0 until periodCount).map { homeLine.getOrElse(it) { "-" } }
+            )
+        } else {
+            null
+        }
+
+        // Venue & attendance
+        val gameInfo = root["gameInfo"] as? JsonObject
+        val venueObj = gameInfo?.get("venue") as? JsonObject
+        val venueName = venueObj?.get("fullName").str().ifBlank { game.venue }
+        val attendanceNum = gameInfo?.get("attendance").str()
+        val attendance = attendanceNum.toLongOrNull()?.takeIf { it > 0L }?.let {
+            String.format(Locale.US, "%,d", it)
+        }.orEmpty()
+
+        val headline = ((root["article"] as? JsonObject)?.get("headline").str())
+            .ifBlank {
+                ((comp?.get("notes") as? JsonArray)?.firstOrNull() as? JsonObject)?.get("headline").str()
+            }
+
+        // Team boxscore comparison stats
+        val boxscore = root["boxscore"] as? JsonObject
+        val boxTeams = (boxscore?.get("teams") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val awayBox = boxTeams.firstOrNull { it["homeAway"].str().equals("away", ignoreCase = true) }
+            ?: boxTeams.firstOrNull { ((it["team"] as? JsonObject)?.get("abbreviation").str()).equals(game.awayAbbr, ignoreCase = true) }
+            ?: boxTeams.getOrNull(0)
+        val homeBox = boxTeams.firstOrNull { it["homeAway"].str().equals("home", ignoreCase = true) }
+            ?: boxTeams.firstOrNull { ((it["team"] as? JsonObject)?.get("abbreviation").str()).equals(game.homeAbbr, ignoreCase = true) }
+            ?: boxTeams.getOrNull(1)
+
+        val teamStats = mutableListOf<SportStatComparison>()
+        if (awayBox != null && homeBox != null) {
+            val awayStatMap = linkedMapOf<String, Pair<String, String>>()
+            (awayBox["statistics"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.forEach { st ->
+                val key = st["name"].str().ifBlank { st["label"].str() }
+                val label = st["label"].str().ifBlank { key }
+                val value = st["displayValue"].str()
+                if (key.isNotBlank() && value.isNotBlank()) {
+                    awayStatMap[key] = label to value
+                }
+            }
+            val homeStatMap = linkedMapOf<String, String>()
+            (homeBox["statistics"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.forEach { st ->
+                val key = st["name"].str().ifBlank { st["label"].str() }
+                val value = st["displayValue"].str()
+                if (key.isNotBlank() && value.isNotBlank()) {
+                    homeStatMap[key] = value
+                }
+            }
+            for ((key, labelAndAway) in awayStatMap) {
+                val homeVal = homeStatMap[key] ?: continue
+                val (label, awayVal) = labelAndAway
+                teamStats.add(
+                    SportStatComparison(
+                        label = label,
+                        awayDisplay = awayVal,
+                        homeDisplay = homeVal,
+                        awayNumeric = parseStatNumber(awayVal),
+                        homeNumeric = parseStatNumber(homeVal)
+                    )
+                )
+                if (teamStats.size >= 14) break
+            }
+        }
+
+        // Top player leaders
+        val leaders = mutableListOf<SportPlayerLeader>()
+        (root["leaders"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.forEach { teamLeaderGroup ->
+            val teamAbbr = (teamLeaderGroup["team"] as? JsonObject)?.get("abbreviation").str()
+            (teamLeaderGroup["leaders"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.forEach { catObj ->
+                val catName = catObj["displayName"].str().ifBlank { catObj["name"].str() }
+                val top = (catObj["leaders"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return@forEach
+                val athlete = top["athlete"] as? JsonObject
+                val playerName = athlete?.get("shortName").str().ifBlank { athlete?.get("displayName").str() }
+                val statDisplay = top["displayValue"].str()
+                val headshot = (athlete?.get("headshot") as? JsonObject)?.get("href").str().takeIf { it.isNotBlank() }
+                if (playerName.isNotBlank() && statDisplay.isNotBlank()) {
+                    leaders.add(
+                        SportPlayerLeader(
+                            category = catName,
+                            teamAbbr = teamAbbr,
+                            playerName = playerName,
+                            statDisplay = statDisplay,
+                            headshotUrl = headshot
+                        )
+                    )
+                }
+            }
+        }
+
+        return SportGameDetails(
+            gameId = game.id,
+            league = game.league,
+            awayRecord = awayRecord,
+            homeRecord = homeRecord,
+            venue = venueName,
+            attendance = attendance,
+            headline = headline,
+            lineScore = lineScore,
+            teamStats = teamStats,
+            leaders = leaders.take(10)
+        )
+    }
+
+    fun parseEspnStandingsJson(rawJson: String, league: SportsLeague): List<SportStandingGroup> {
+        val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
+            ?: return emptyList()
+
+        val isPointsSport = league in setOf(
+            SportsLeague.NHL,
+            SportsLeague.PREMIER_LEAGUE,
+            SportsLeague.CHAMPIONS_LEAGUE,
+            SportsLeague.LA_LIGA,
+            SportsLeague.MLS
+        )
+
+        val groups = mutableListOf<SportStandingGroup>()
+
+        fun parseStandingsNode(groupName: String, standingsObj: JsonObject?) {
+            val entries = (standingsObj?.get("entries") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+            if (entries.isEmpty()) return
+            val rows = entries.mapIndexedNotNull { idx, entry ->
+                val teamObj = entry["team"] as? JsonObject ?: return@mapIndexedNotNull null
+                val teamName = teamObj["shortDisplayName"].str()
+                    .ifBlank { teamObj["displayName"].str() }
+                    .ifBlank { teamObj["name"].str() }
+                if (teamName.isBlank()) return@mapIndexedNotNull null
+                val abbr = teamObj["abbreviation"].str().ifBlank { teamName.take(3).uppercase() }
+                val logo = ((teamObj["logos"] as? JsonArray)?.firstOrNull() as? JsonObject)
+                    ?.get("href").str().takeIf { it.isNotBlank() }
+
+                val stats = (entry["stats"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+                fun stat(vararg names: String): String {
+                    for (n in names) {
+                        val hit = stats.firstOrNull {
+                            it["name"].str().equals(n, ignoreCase = true) ||
+                                it["abbreviation"].str().equals(n, ignoreCase = true)
+                        }
+                        val dv = hit?.get("displayValue").str()
+                        if (!dv.isNullOrBlank()) return dv
+                    }
+                    return ""
+                }
+
+                val rankVal = stat("playoffSeed", "rank", "seed").toIntOrNull() ?: (idx + 1)
+                val wins = stat("wins", "W")
+                val losses = stat("losses", "L")
+                val tiesOrOtl = stat("ties", "otLosses", "OTL", "D", "T")
+                val pctOrPts = if (isPointsSport) {
+                    stat("points", "PTS", "winPercent", "PCT")
+                } else {
+                    stat("winPercent", "PCT", "points", "PTS")
+                }
+                val gbOrDiff = if (isPointsSport) {
+                    stat("pointDifferential", "GD", "differential", "DIFF", "gamesBehind", "GB")
+                } else {
+                    stat("gamesBehind", "GB", "differential", "DIFF")
+                }
+                val streak = stat("streak", "STRK")
+
+                SportStandingRow(
+                    rank = rankVal,
+                    teamName = teamName,
+                    teamAbbr = abbr,
+                    logoUrl = logo,
+                    wins = wins,
+                    losses = losses,
+                    tiesOrOtl = tiesOrOtl,
+                    pctOrPts = pctOrPts,
+                    gamesBehindOrDiff = gbOrDiff,
+                    streak = streak
+                )
+            }.sortedBy { it.rank }
+
+            if (rows.isNotEmpty()) {
+                groups.add(
+                    SportStandingGroup(
+                        name = groupName.ifBlank { league.displayName },
+                        rows = rows,
+                        usesPointsTable = isPointsSport
+                    )
+                )
+            }
+        }
+
+        val children = (root["children"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        if (children.isNotEmpty()) {
+            for (child in children) {
+                val childName = child["name"].str().ifBlank { child["shortName"].str() }
+                val directStandings = child["standings"] as? JsonObject
+                if (directStandings != null) {
+                    parseStandingsNode(childName, directStandings)
+                } else {
+                    val subChildren = (child["children"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+                    for (sub in subChildren) {
+                        val subName = sub["name"].str().ifBlank { sub["shortName"].str() }
+                        val combinedName = listOf(childName, subName).filter { it.isNotBlank() }.joinToString(" • ")
+                        parseStandingsNode(combinedName, sub["standings"] as? JsonObject)
+                    }
+                }
+            }
+        } else {
+            parseStandingsNode(root["name"].str().ifBlank { league.displayName }, root["standings"] as? JsonObject)
+        }
+
+        return groups
+    }
+
+    private fun parseStatNumber(display: String): Float? {
+        val cleaned = display.trim().removeSuffix("%")
+        cleaned.toFloatOrNull()?.let { return it }
+        val firstPart = cleaned.substringBefore('-').substringBefore('/').trim()
+        return firstPart.toFloatOrNull()
+    }
+
     private fun parseIsoDate(raw: String): Long {
         if (raw.isBlank()) return System.currentTimeMillis()
         val formats = listOf(

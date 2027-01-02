@@ -190,7 +190,8 @@ class PlayerActivity : ComponentActivity() {
     private var liveSortOrderForPlayer: String = "CHANNEL_NUMBER"
     private var showTrackDialog by mutableStateOf<String?>(null) // "AUDIO" or "SUBTITLE"
     private var activeThemeId by mutableStateOf("PEACH_GLOW")
-    private var autoPipEnabled = true
+    private var autoPipEnabled = false
+    private var showChannelNumbers by mutableStateOf(true)
     private var startedFromLivePreview = false
     private var handedBackToPreview = false
     private var enteredPipDuringSession = false
@@ -281,6 +282,7 @@ class PlayerActivity : ComponentActivity() {
         lifecycleScope.launch {
             val settings = container.preferences.playerSettings.first()
             autoPipEnabled = settings.autoPipEnabled
+            showChannelNumbers = settings.showChannelNumbers
             resizeModeIndex = settings.preferredResizeMode
             activeThemeId = settings.themeId
             skipDbEnabled = settings.skipDbEnabled
@@ -303,6 +305,13 @@ class PlayerActivity : ComponentActivity() {
                     }
                     val currentCh = if (channelId > 0L) container.repository.getChannelById(channelId) else null
                     activeChannel = currentCh
+                    if (currentCh != null) {
+                        currentSubtitle = if (showChannelNumbers) {
+                            "${currentCh.groupTitle} • #${currentCh.channelNumber}"
+                        } else {
+                            currentCh.groupTitle
+                        }
+                    }
                     val (label, list) = container.repository.getChannelsForPlayer(
                         profileId = activeProfile.id,
                         categoryName = intentCategory,
@@ -401,6 +410,8 @@ class PlayerActivity : ComponentActivity() {
             exoPlayer = player
             hlsMediaSourceFactory = built.hlsMediaSourceFactory
         }
+        // Apply initial auto-PiP state (default OFF) immediately before async settings load finishes
+        updatePipParams()
 
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -606,6 +617,7 @@ class PlayerActivity : ComponentActivity() {
                     playbackSpeed = playbackSpeed,
                     hasLiveChannels = liveChannels.size > 1,
                     showMiniEpg = showMiniEpg && !isInPip,
+                    showChannelNumbers = showChannelNumbers,
                     currentCategoryLabel = currentCategoryLabel,
                     activeChannel = activeChannel,
                     activeChannelNowNext = activeNowNext,
@@ -753,7 +765,7 @@ class PlayerActivity : ComponentActivity() {
         activeChannel = target
         activeChannelIndex = liveChannels.indexOfFirst { it.id == target.id }
         currentTitle = target.name
-        currentSubtitle = "${target.groupTitle} • #${target.channelNumber}"
+        currentSubtitle = if (showChannelNumbers) "${target.groupTitle} • #${target.channelNumber}" else target.groupTitle
         currentStreamUrl = target.streamUrl
         if (openControls) {
             showControls = true
@@ -1517,6 +1529,7 @@ private fun PlayerScreenContent(
     playbackSpeed: Float,
     hasLiveChannels: Boolean,
     showMiniEpg: Boolean,
+    showChannelNumbers: Boolean = true,
     currentCategoryLabel: String = "Channels",
     activeChannel: ChannelEntity? = null,
     activeChannelNowNext: ChannelNowNext? = null,
@@ -1984,7 +1997,7 @@ private fun PlayerScreenContent(
                                     .background(PeachyColors.LiveRed)
                             )
                             Text(
-                                text = if (ch != null) "#${ch.channelNumber} $title" else title,
+                                text = if (ch != null && showChannelNumbers) "#${ch.channelNumber} $title" else title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -2380,7 +2393,7 @@ private fun PlayerScreenContent(
                                                 )
                                             }
                                             Text(
-                                                text = "#${ch.channelNumber} ${ch.name}",
+                                                text = if (showChannelNumbers) "#${ch.channelNumber} ${ch.name}" else ch.name,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                                 color = if (selected) PeachyColors.PeachPrimary else PeachyColors.TextPrimary,
