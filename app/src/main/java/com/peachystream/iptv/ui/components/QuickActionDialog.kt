@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
@@ -432,6 +434,11 @@ fun VodQuickActionsDialog(
     onOpenDetails: () -> Unit,
     onPlayMovie: ((startFromBeginning: Boolean) -> Unit)? = null,
     onHideCategory: ((String) -> Unit)? = null,
+    simklConnected: Boolean = false,
+    simklStatusLabel: String? = null,
+    simklIsWatched: Boolean = false,
+    onOpenSimklWatchlist: (() -> Unit)? = null,
+    onToggleSimklMovieWatched: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val isMovie = item.vodType == VodType.MOVIE.name
@@ -457,6 +464,33 @@ fun VodQuickActionsDialog(
                 onClick = onToggleFavorite
             )
         )
+        if (simklConnected && onOpenSimklWatchlist != null) {
+            add(
+                QuickActionOption(
+                    id = "simkl_watchlist",
+                    label = if (!simklStatusLabel.isNullOrBlank()) {
+                        "Simkl: $simklStatusLabel"
+                    } else {
+                        "Add to Simkl Watchlist"
+                    },
+                    supportingText = "Powered by Simkl • Separate from local Favorites",
+                    icon = Icons.Filled.Bookmark,
+                    tint = PeachyColors.PeachPrimary,
+                    onClick = onOpenSimklWatchlist
+                )
+            )
+        }
+        if (simklConnected && isMovie && onToggleSimklMovieWatched != null) {
+            add(
+                QuickActionOption(
+                    id = "simkl_movie_watched",
+                    label = if (simklIsWatched) "Mark Unwatched on Simkl" else "Mark Watched on Simkl",
+                    icon = Icons.Filled.CheckCircle,
+                    tint = PeachyColors.LiveEmerald,
+                    onClick = { onToggleSimklMovieWatched(!simklIsWatched) }
+                )
+            )
+        }
         if (isMovie && onPlayMovie != null) {
             add(
                 QuickActionOption(
@@ -520,6 +554,9 @@ fun EpisodeQuickActionsDialog(
     seasonEpisodeCode: String,
     resumePositionMs: Long,
     durationMs: Long,
+    simklConnected: Boolean = false,
+    simklEpisodeWatched: Boolean = false,
+    onToggleSimklEpisodeWatched: ((Boolean) -> Unit)? = null,
     onResume: () -> Unit,
     onStartOver: () -> Unit,
     onDismiss: () -> Unit
@@ -550,6 +587,18 @@ fun EpisodeQuickActionsDialog(
                 onClick = onStartOver
             )
         )
+        if (simklConnected && onToggleSimklEpisodeWatched != null) {
+            add(
+                QuickActionOption(
+                    id = "simkl_episode_watched",
+                    label = if (simklEpisodeWatched) "Mark Unwatched on Simkl" else "Mark Watched on Simkl",
+                    supportingText = "Powered by Simkl",
+                    icon = Icons.Filled.CheckCircle,
+                    tint = PeachyColors.LiveEmerald,
+                    onClick = { onToggleSimklEpisodeWatched(!simklEpisodeWatched) }
+                )
+            )
+        }
     }
 
     QuickActionMenuDialog(

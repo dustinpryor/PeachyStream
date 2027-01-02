@@ -165,7 +165,7 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> viewModel.livePreviewManager.onHostResumed()
+                Lifecycle.Event.ON_RESUME -> viewModel.onHostResumed()
                 Lifecycle.Event.ON_STOP -> viewModel.livePreviewManager.onHostStopped()
                 else -> Unit
             }
@@ -254,6 +254,14 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
     val recentlyWatchedChannelNowNextMap by viewModel.recentlyWatchedChannelNowNextMap.collectAsState()
     val homeFavoriteMovies by viewModel.homeFavoriteMovies.collectAsState()
     val homeFavoriteShows by viewModel.homeFavoriteShows.collectAsState()
+    val simklPreferences by viewModel.simklPreferences.collectAsState()
+    val simklAuthState by viewModel.simklAuthState.collectAsState()
+    val isSyncingSimkl by viewModel.isSyncingSimkl.collectAsState()
+    val simklWatchlist by viewModel.simklWatchlist.collectAsState()
+    val simklWatchedEpisodesByShowId by viewModel.simklWatchedEpisodesByShowId.collectAsState()
+    val simklWatchlistMatched by viewModel.simklWatchlistMatched.collectAsState()
+    val simklWatchlistMovies by viewModel.simklWatchlistMovies.collectAsState()
+    val simklWatchlistShows by viewModel.simklWatchlistShows.collectAsState()
     val episodes by viewModel.selectedSeriesEpisodes.collectAsState()
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
     val selectedVodMetadata by viewModel.selectedVodMetadata.collectAsState()
@@ -436,6 +444,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 recentChannelNowNextMap = recentlyWatchedChannelNowNextMap,
                 favoriteMovies = homeFavoriteMovies,
                 favoriteShows = homeFavoriteShows,
+                simklConnected = simklPreferences.isConnected,
+                simklWatchlistItems = simklWatchlist,
+                simklWatchlistShelf = simklWatchlistMatched,
+                simklWatchedEpisodesByShowId = simklWatchedEpisodesByShowId,
                 selectedSeriesEpisodes = episodes,
                 isLoadingEpisodes = isLoadingEpisodes,
                 selectedVodMetadata = selectedVodMetadata,
@@ -462,6 +474,9 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onPlayMovie = playMovie,
                 onPlayEpisode = playEpisode,
                 onToggleVodFavorite = { viewModel.toggleVodFavorite(it, showFeedback = true) },
+                onSetSimklWatchlistStatus = { vod, status -> viewModel.setSimklWatchlistStatus(vod, status) },
+                onSetSimklMovieWatched = { vod, watched -> viewModel.setSimklMovieWatched(vod, watched) },
+                onSetSimklEpisodeWatched = { series, ep, watched -> viewModel.setSimklEpisodeWatched(series, ep, watched) },
                 onSearchSportsChannels = { viewModel.searchSportsPickerChannels(it) },
                 onPinSportsChannel = { key, chId -> viewModel.pinSportsChannel(key, chId) },
                 onToggleFavoriteSportsTeam = { team -> viewModel.toggleFavoriteSportsTeam(team) },
@@ -601,6 +616,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onSelectSortOrder = { viewModel.setMoviesSortOrder(it) },
                 recentlyWatched = recentlyWatchedMovies,
                 recentFavorites = recentFavoriteMovies,
+                simklConnected = simklPreferences.isConnected,
+                simklWatchlistItems = simklWatchlist,
+                simklWatchlistShelf = simklWatchlistMovies,
+                simklWatchedEpisodesByShowId = simklWatchedEpisodesByShowId,
                 selectedSeriesEpisodes = episodes,
                 isLoadingEpisodes = isLoadingEpisodes,
                 selectedVodMetadata = selectedVodMetadata,
@@ -631,6 +650,9 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onPlayMovie = playMovie,
                 onPlayEpisode = playEpisode,
                 onToggleFavorite = { viewModel.toggleVodFavorite(it, showFeedback = true) },
+                onSetSimklWatchlistStatus = { vod, status -> viewModel.setSimklWatchlistStatus(vod, status) },
+                onSetSimklMovieWatched = { vod, watched -> viewModel.setSimklMovieWatched(vod, watched) },
+                onSetSimklEpisodeWatched = { series, ep, watched -> viewModel.setSimklEpisodeWatched(series, ep, watched) },
                 modifier = mod
             )
 
@@ -645,6 +667,10 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onSelectSortOrder = { viewModel.setShowsSortOrder(it) },
                 recentlyWatched = recentlyWatchedShows,
                 recentFavorites = recentFavoriteShows,
+                simklConnected = simklPreferences.isConnected,
+                simklWatchlistItems = simklWatchlist,
+                simklWatchlistShelf = simklWatchlistShows,
+                simklWatchedEpisodesByShowId = simklWatchedEpisodesByShowId,
                 selectedSeriesEpisodes = episodes,
                 isLoadingEpisodes = isLoadingEpisodes,
                 selectedVodMetadata = selectedVodMetadata,
@@ -676,6 +702,9 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 onPlayMovie = playMovie,
                 onPlayEpisode = playEpisode,
                 onToggleFavorite = { viewModel.toggleVodFavorite(it, showFeedback = true) },
+                onSetSimklWatchlistStatus = { vod, status -> viewModel.setSimklWatchlistStatus(vod, status) },
+                onSetSimklMovieWatched = { vod, watched -> viewModel.setSimklMovieWatched(vod, watched) },
+                onSetSimklEpisodeWatched = { series, ep, watched -> viewModel.setSimklEpisodeWatched(series, ep, watched) },
                 modifier = mod
             )
 
@@ -738,9 +767,18 @@ private fun PeachyStreamRoot(viewModel: MainViewModel) {
                 hiddenLiveCount = hiddenChannelCategories.size,
                 hiddenMovieCount = hiddenMovieCategories.size,
                 hiddenShowCount = hiddenShowCategories.size,
+                simklPreferences = simklPreferences,
+                simklAuthState = simklAuthState,
+                isSyncingSimkl = isSyncingSimkl,
+                simklWatchlistCount = simklWatchlist.size,
                 appUpdateState = appUpdateState,
                 isBackupBusy = isBackupBusy,
                 defaultBackupFileName = viewModel.defaultBackupFileName(),
+                onConnectSimkl = { viewModel.startSimklDeviceAuth() },
+                onCancelSimklAuth = { viewModel.cancelSimklAuth() },
+                onSyncSimklNow = { viewModel.syncSimklIfDue(force = true, silent = false) },
+                onSetSimklScrobbleEnabled = { viewModel.setSimklScrobbleEnabled(it) },
+                onDisconnectSimkl = { viewModel.disconnectSimkl() },
                 onExportBackupUri = { uri -> viewModel.exportBackupToUri(context, uri) },
                 onExportBackupFallback = { viewModel.exportBackupToLocalFallback(context) },
                 onImportBackupUri = { uri -> viewModel.importBackupFromUri(context, uri) },

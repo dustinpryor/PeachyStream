@@ -224,6 +224,15 @@ class PlayerActivity : ComponentActivity() {
     private var seasonNumber: Int = 0
     private var episodeNumber: Int = 0
 
+    // Simkl real-time scrobbling & cross-device resume state (VOD only; never Live TV)
+    private var simklHasScrobbledStart: Boolean = false
+    private var simklHasScrobbledStop: Boolean = false
+    private var simklResumeCheckedForKey: Int = -1
+    private var localLastWatchedAtMs: Long = 0L
+    private val scrobbleScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -317,6 +326,16 @@ class PlayerActivity : ComponentActivity() {
                     container.repository.markChannelWatched(channelId)
                 }
             } else {
+                // Capture local timestamp BEFORE markVodWatched updates it so newest-progress-wins works accurately
+                localLastWatchedAtMs = runCatching {
+                    if (episodeId > 0L) {
+                        container.database.episodeDao().getEpisodeById(episodeId)?.lastWatchedAt ?: 0L
+                    } else if (vodId > 0L) {
+                        container.database.vodDao().getVodById(vodId)?.lastWatchedAt ?: 0L
+                    } else {
+                        0L
+                    }
+                }.getOrDefault(0L)
                 val targetVodId = if (seriesId > 0L) seriesId else vodId
                 if (targetVodId > 0L) {
                     container.repository.markVodWatched(targetVodId)
@@ -387,6 +406,16 @@ class PlayerActivity : ComponentActivity() {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 updatePipParams()
+                if (!isLiveStream && !isCatchupStream) {
+                    val state = player.playbackState
+                    if (playing && state == Player.STATE_READY) {
+                        simklHasScrobbledStart = true
+                        simklHasScrobbledStop = false
+                        dispatchSimklScrobble("start", player.currentPosition, player.duration)
+                    } else if (!playing && state == Player.STATE_READY && simklHasScrobbledStart && !simklHasScrobbledStop) {
+                        dispatchSimklScrobble("pause", player.currentPosition, player.duration)
+                    }
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -395,7 +424,18 @@ class PlayerActivity : ComponentActivity() {
                     errorText = null
                     durationMs = player.duration.coerceAtLeast(0L)
                     transitioningToNextEpisode = false
+                    maybeApplySimklCrossDeviceResume(player)
+                    if (!isLiveStream && !isCatchupStream && player.isPlaying && !simklHasScrobbledStart) {
+                        simklHasScrobbledStart = true
+                        simklHasScrobbledStop = false
+                        dispatchSimklScrobble("start", player.currentPosition, player.duration)
+                    }
                 } else if (playbackState == Player.STATE_ENDED) {
+                    if (!isLiveStream && !isCatchupStream && !simklHasScrobbledStop) {
+                        simklHasScrobbledStop = true
+                        val dur = player.duration.coerceAtLeast(durationMs).coerceAtLeast(1L)
+                        dispatchSimklScrobble("stop", dur, dur)
+                    }
                     val upcoming = nextEpisode
                     if (isSeriesVod && autoPlayNextEpisode && upcoming != null && !transitioningToNextEpisode) {
                         transitioningToNextEpisode = true
@@ -1032,6 +1072,11 @@ class PlayerActivity : ComponentActivity() {
         val dur = (exoPlayer?.duration ?: durationMs).coerceAtLeast(0L)
         val finishedEpId = episodeId
         val finishedSeriesId = seriesId
+        if (!simklHasScrobbledStop) {
+            simklHasScrobbledStop = true
+            val scrobbleDur = dur.coerceAtLeast(1L)
+            dispatchSimklScrobble("stop", scrobbleDur, scrobbleDur)
+        }
         lifecycleScope.launch {
             if (dur > 0L) {
                 repo.saveEpisodeProgress(finishedEpId, finishedSeriesId, dur, dur)
@@ -1050,6 +1095,10 @@ class PlayerActivity : ComponentActivity() {
         currentSubtitle = next.title
         currentStreamUrl = next.streamUrl
         initialResumeMs = resumeMs
+        localLastWatchedAtMs = next.lastWatchedAt
+        startFromBeginningRequested = false
+        simklHasScrobbledStart = false
+        simklHasScrobbledStop = false
         resumedFromBannerMs = if (resumeMs >= VodResumeHelper.MIN_RESUME_MS) resumeMs else 0L
         currentPositionMs = resumeMs
         durationMs = 0L
@@ -1225,6 +1274,14 @@ class PlayerActivity : ComponentActivity() {
             pipReceiverRegistered = false
         }
         persistVodProgress()
+        if (!isLiveStream && !isCatchupStream && simklHasScrobbledStart && !simklHasScrobbledStop) {
+            val pos = (exoPlayer?.currentPosition ?: currentPositionMs).coerceAtLeast(0L)
+            val dur = (exoPlayer?.duration ?: durationMs).coerceAtLeast(0L)
+            if (dur > 0L && pos >= 3_000L) {
+                simklHasScrobbledStop = true
+                dispatchSimklScrobble("stop", pos, dur)
+            }
+        }
         playerListener?.let { listener ->
             exoPlayer?.removeListener(listener)
         }
@@ -1240,6 +1297,75 @@ class PlayerActivity : ComponentActivity() {
         fullscreenPlayerView = null
         exoPlayer = null
         super.onDestroy()
+    }
+
+    private fun dispatchSimklScrobble(action: String, positionMs: Long, totalDurationMs: Long) {
+        if (isLiveStream || isCatchupStream) return
+        val title = mediaTitle
+        if (title.isBlank()) return
+        val year = mediaYear
+        val isSeries = isSeriesVod
+        val season = seasonNumber
+        val episode = episodeNumber
+        val dur = totalDurationMs.coerceAtLeast(durationMs).coerceAtLeast(0L)
+        if (dur <= 0L) return
+        val pos = positionMs.coerceAtLeast(0L)
+        val simkl = (application as PeachyStreamApp).container.simklSyncManager
+        scrobbleScope.launch {
+            simkl.scrobblePlaybackEvent(
+                action = action,
+                rawTitle = title,
+                yearHint = year,
+                isSeries = isSeries,
+                season = season,
+                episode = episode,
+                positionMs = pos,
+                durationMs = dur
+            )
+        }
+    }
+
+    private fun maybeApplySimklCrossDeviceResume(player: ExoPlayer) {
+        if (isLiveStream || isCatchupStream || startFromBeginningRequested) return
+        val key = episodePlaybackKey
+        if (simklResumeCheckedForKey == key) return
+        val dur = player.duration.coerceAtLeast(0L)
+        if (dur < 60_000L) return
+        simklResumeCheckedForKey = key
+
+        val title = mediaTitle
+        val year = mediaYear
+        val isSeries = isSeriesVod
+        val season = seasonNumber
+        val episode = episodeNumber
+        val localPos = initialResumeMs
+        val localTs = localLastWatchedAtMs
+        val simkl = (application as PeachyStreamApp).container.simklSyncManager
+
+        lifecycleScope.launch {
+            val resolution = simkl.resolveLiveSimklResumeMs(
+                isSeries = isSeries,
+                mediaTitle = title,
+                mediaYear = year,
+                season = season,
+                episode = episode,
+                localPositionMs = localPos,
+                localLastWatchedAtMs = localTs,
+                actualDurationMs = dur
+            )
+            if (resolution.source == com.peachystream.iptv.data.simkl.SimklProgressResolution.Source.SIMKL &&
+                resolution.resumePositionMs >= VodResumeHelper.MIN_RESUME_MS &&
+                episodePlaybackKey == key
+            ) {
+                val activePlayer = exoPlayer ?: return@launch
+                if (kotlin.math.abs(activePlayer.currentPosition - resolution.resumePositionMs) > 10_000L) {
+                    activePlayer.seekTo(resolution.resumePositionMs)
+                    currentPositionMs = resolution.resumePositionMs
+                    resumedFromBannerMs = resolution.resumePositionMs
+                    skipToastMessage = "Resumed from Simkl (${VodResumeHelper.formatTimestamp(resolution.resumePositionMs)})"
+                }
+            }
+        }
     }
 
     private fun persistVodProgress() {

@@ -19,6 +19,9 @@ import com.peachystream.iptv.data.local.ParentalPinHelper
 import com.peachystream.iptv.data.local.PlayerSettings
 import com.peachystream.iptv.data.local.PlaylistProfileEntity
 import com.peachystream.iptv.data.local.SeriesEpisodeEntity
+import com.peachystream.iptv.data.local.SimklPlaybackEntity
+import com.peachystream.iptv.data.local.SimklPreferences
+import com.peachystream.iptv.data.local.SimklWatchlistEntity
 import com.peachystream.iptv.data.local.SportsChannelPinEntity
 import com.peachystream.iptv.data.local.SportsHubPreferences
 import com.peachystream.iptv.data.local.StartupDestinationKeys
@@ -33,6 +36,10 @@ import com.peachystream.iptv.data.remote.VodDiscoveryMatcher
 import com.peachystream.iptv.data.remote.VodRichMetadata
 import com.peachystream.iptv.data.search.UniversalSearchEngine
 import com.peachystream.iptv.data.search.UniversalSearchResults
+import com.peachystream.iptv.data.simkl.SimklLibraryMatcher
+import com.peachystream.iptv.data.simkl.SimklMatchedVod
+import com.peachystream.iptv.data.simkl.SimklTokenPollResult
+import com.peachystream.iptv.data.simkl.SimklWatchlistStatus
 import com.peachystream.iptv.data.sports.GameStatus
 import com.peachystream.iptv.data.sports.SportGame
 import com.peachystream.iptv.data.sports.SportGameWithChannels
@@ -42,6 +49,7 @@ import com.peachystream.iptv.data.update.AppUpdateInfo
 import com.peachystream.iptv.data.update.AppUpdateState
 import com.peachystream.iptv.data.update.InstallLaunchResult
 import com.peachystream.iptv.ui.components.EpgGridTimelineHelper
+import com.peachystream.iptv.ui.components.SimklAuthUiState
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -119,6 +127,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val prefs = container.preferences
     private val updateManager = container.appUpdateManager
     private val backupManager = container.appBackupManager
+    private val simklManager = container.simklSyncManager
     val livePreviewManager = container.livePreviewPlayerManager
 
     val previewChannel: StateFlow<ChannelEntity?> = livePreviewManager.previewChannel
@@ -129,6 +138,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _isBackupBusy = MutableStateFlow(false)
     val isBackupBusy: StateFlow<Boolean> = _isBackupBusy.asStateFlow()
+
+    val simklPreferences: StateFlow<SimklPreferences> = simklManager.simklPreferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SimklPreferences())
+
+    private val _simklAuthState = MutableStateFlow<SimklAuthUiState>(SimklAuthUiState.Idle)
+    val simklAuthState: StateFlow<SimklAuthUiState> = _simklAuthState.asStateFlow()
+
+    private val _isSyncingSimkl = MutableStateFlow(false)
+    val isSyncingSimkl: StateFlow<Boolean> = _isSyncingSimkl.asStateFlow()
+    private var simklAuthPollJob: Job? = null
+
+    val simklWatchlist: StateFlow<List<SimklWatchlistEntity>> = simklManager.watchlistFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val simklWatchedEpisodesByShowId: StateFlow<Map<Long, Set<Pair<Int, Int>>>> = simklManager.watchedEpisodesFlow
+        .map { list ->
+            list.groupBy { it.simklShowId }
+                .mapValues { (_, eps) -> eps.map { it.season to it.episode }.toSet() }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val simklPlaybacks: StateFlow<List<SimklPlaybackEntity>> = simklManager.playbacksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val profiles: StateFlow<List<PlaylistProfileEntity>> = repo.observeProfiles()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -440,6 +472,59 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             repo.observeRecentFavorites(p.id, VodType.SERIES, access.hideAdult, limit = 10)
         }
         .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // --- SIMKL WATCHLIST SHELVES (separate from local Favorites; empty when Simkl is disconnected) ---
+    val simklWatchlistMatched: StateFlow<List<SimklMatchedVod>> = combine(
+        profileAccess,
+        simklPreferences.map { it.isConnected }.distinctUntilChanged(),
+        simklWatchlist
+    ) { access, connected, watchlist ->
+        Triple(access, connected, watchlist)
+    }.transformLatest { (access, connected, watchlist) ->
+        val profile = access.profile
+        if (!connected || profile == null || watchlist.isEmpty()) {
+            emit(emptyList())
+            return@transformLatest
+        }
+        val activeEntries = watchlist
+            .filter { SimklLibraryMatcher.isActiveShelfEntry(it) }
+            .take(80)
+        if (activeEntries.isEmpty()) {
+            emit(emptyList())
+            return@transformLatest
+        }
+        val vodDao = container.database.vodDao()
+        val matched = mutableListOf<SimklMatchedVod>()
+        val seenVodIds = HashSet<Long>()
+        for (entry in activeEntries) {
+            val fragment = SimklLibraryMatcher.buildSqlSearchFragment(entry.title)
+            if (fragment.length < 2) continue
+            val candidates = vodDao.findVodByTypeAndTitleFragment(
+                profileId = profile.id,
+                vodType = entry.mediaType,
+                query = fragment,
+                hideAdult = access.hideAdult,
+                limit = 12
+            )
+            val best = SimklLibraryMatcher.pickBestVodCandidateForWatchlist(entry, candidates)
+            if (best != null && seenVodIds.add(best.id)) {
+                matched.add(SimklMatchedVod(vod = best, watchlist = entry))
+            }
+            if (matched.size >= 30) break
+        }
+        emit(matched)
+    }
+        .flowOn(Dispatchers.IO)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val simklWatchlistMovies: StateFlow<List<SimklMatchedVod>> = simklWatchlistMatched
+        .map { list -> list.filter { it.vod.vodType == VodType.MOVIE.name }.take(20) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val simklWatchlistShows: StateFlow<List<SimklMatchedVod>> = simklWatchlistMatched
+        .map { list -> list.filter { it.vod.vodType == VodType.SERIES.name }.take(20) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // --- HOME SCREEN SHELVES (reactive & capped so startup stays instant) ---
@@ -1955,6 +2040,178 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
         summary.activeProfileIdToSync?.let { profileId ->
             syncProfileById(profileId)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Simkl Integration (AUTH V2 Device/PIN, Delta Sync, Watchlist & Watched)
+    // -------------------------------------------------------------------------
+
+    fun onHostResumed() {
+        livePreviewManager.onHostResumed()
+        syncSimklIfDue(force = false, silent = true)
+    }
+
+    fun startSimklDeviceAuth() {
+        simklAuthPollJob?.cancel()
+        _simklAuthState.value = SimklAuthUiState.Loading
+        simklAuthPollJob = viewModelScope.launch {
+            val deviceResp = simklManager.startDeviceAuth().getOrElse { err ->
+                _simklAuthState.value = SimklAuthUiState.Error(
+                    err.message ?: "Unable to reach Simkl. Check your internet connection."
+                )
+                return@launch
+            }
+            val expiresAtMs = System.currentTimeMillis() + (deviceResp.expiresInSec * 1000L)
+            _simklAuthState.value = SimklAuthUiState.AwaitingApproval(
+                userCode = deviceResp.userCode,
+                verificationUri = deviceResp.verificationUri,
+                verificationUriComplete = deviceResp.verificationUriComplete,
+                expiresAtMs = expiresAtMs
+            )
+
+            var pollIntervalMs = deviceResp.intervalSec.coerceAtLeast(3) * 1000L
+            while (System.currentTimeMillis() < expiresAtMs) {
+                delay(pollIntervalMs)
+                when (val poll = simklManager.pollDeviceAuth(deviceResp.deviceCode)) {
+                    is SimklTokenPollResult.Pending -> Unit
+                    is SimklTokenPollResult.SlowDown -> {
+                        pollIntervalMs = (pollIntervalMs + poll.extraDelaySec * 1000L).coerceAtMost(20_000L)
+                    }
+                    is SimklTokenPollResult.Approved -> {
+                        val prefsNow = simklManager.simklPreferences.first()
+                        val user = prefsNow.username.ifBlank { "Simkl Member" }
+                        _simklAuthState.value = SimklAuthUiState.Connected(user)
+                        _statusBanner.value = "Connected to Simkl as $user!"
+                        syncSimklIfDue(force = true, silent = true)
+                        return@launch
+                    }
+                    is SimklTokenPollResult.Expired -> {
+                        _simklAuthState.value = SimklAuthUiState.Expired()
+                        return@launch
+                    }
+                    is SimklTokenPollResult.Denied -> {
+                        _simklAuthState.value = SimklAuthUiState.Error("Simkl authorization was declined.")
+                        return@launch
+                    }
+                    is SimklTokenPollResult.Error -> {
+                        _simklAuthState.value = SimklAuthUiState.Error(poll.message)
+                        return@launch
+                    }
+                }
+            }
+            _simklAuthState.value = SimklAuthUiState.Expired()
+        }
+    }
+
+    fun cancelSimklAuth() {
+        simklAuthPollJob?.cancel()
+        simklAuthPollJob = null
+        _simklAuthState.value = SimklAuthUiState.Idle
+    }
+
+    fun syncSimklIfDue(force: Boolean = false, silent: Boolean = false) {
+        if (_isSyncingSimkl.value) return
+        viewModelScope.launch {
+            val prefsNow = simklManager.simklPreferences.first()
+            if (!prefsNow.isConnected) return@launch
+            _isSyncingSimkl.value = true
+            try {
+                val access = profileAccess.first()
+                val res = simklManager.syncIfDue(
+                    force = force,
+                    activeProfileId = access.profile?.id,
+                    hideAdult = access.hideAdult
+                )
+                res.onSuccess { outcome ->
+                    if (!silent) {
+                        _statusBanner.value = if (outcome.skippedBecauseUpToDate) {
+                            "Simkl is already up to date (${outcome.watchlistCount} titles)."
+                        } else if (outcome.mergedLocalProgressCount > 0) {
+                            "Synced ${outcome.watchlistCount} Simkl titles & ${outcome.mergedLocalProgressCount} resume point(s)."
+                        } else {
+                            "Synced ${outcome.watchlistCount} Simkl titles."
+                        }
+                    }
+                }.onFailure { err ->
+                    if (!silent) {
+                        _statusBanner.value = "Simkl sync failed: ${err.message ?: "Unknown error"}"
+                    }
+                }
+            } finally {
+                _isSyncingSimkl.value = false
+            }
+        }
+    }
+
+    fun setSimklScrobbleEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            simklManager.setScrobbleEnabled(enabled)
+            _statusBanner.value = if (enabled) {
+                "Simkl auto-scrobbling enabled."
+            } else {
+                "Simkl auto-scrobbling paused (manual watchlist sync still available)."
+            }
+        }
+    }
+
+    fun disconnectSimkl() {
+        viewModelScope.launch {
+            simklAuthPollJob?.cancel()
+            simklAuthPollJob = null
+            _simklAuthState.value = SimklAuthUiState.Idle
+            simklManager.disconnect()
+            _statusBanner.value = "Disconnected from Simkl. Local Favorites & watch history preserved."
+        }
+    }
+
+    fun setSimklWatchlistStatus(vod: VodItemEntity, status: SimklWatchlistStatus) {
+        viewModelScope.launch {
+            val res = simklManager.setWatchlistStatus(vod, status)
+            res.onSuccess {
+                _statusBanner.value = "${vod.name} → Simkl ${status.label}"
+                syncSimklIfDue(force = true, silent = true)
+            }.onFailure { err ->
+                _statusBanner.value = "Simkl update failed: ${err.message ?: "Unable to update"}"
+            }
+        }
+    }
+
+    fun setSimklMovieWatched(vod: VodItemEntity, watched: Boolean) {
+        viewModelScope.launch {
+            val res = simklManager.setMovieWatched(vod, watched)
+            res.onSuccess {
+                _statusBanner.value = if (watched) {
+                    "Marked \"${vod.name}\" watched on Simkl."
+                } else {
+                    "Removed \"${vod.name}\" from Simkl watched history."
+                }
+                syncSimklIfDue(force = true, silent = true)
+            }.onFailure { err ->
+                _statusBanner.value = "Simkl update failed: ${err.message ?: "Unable to update"}"
+            }
+        }
+    }
+
+    fun setSimklEpisodeWatched(series: VodItemEntity, episode: SeriesEpisodeEntity, watched: Boolean) {
+        viewModelScope.launch {
+            val code = "S%02dE%02d".format(episode.seasonNumber, episode.episodeNumber)
+            val res = simklManager.setEpisodeWatched(
+                series = series,
+                season = episode.seasonNumber,
+                episode = episode.episodeNumber,
+                watched = watched
+            )
+            res.onSuccess {
+                _statusBanner.value = if (watched) {
+                    "Marked $code watched on Simkl."
+                } else {
+                    "Removed $code from Simkl watched history."
+                }
+                syncSimklIfDue(force = true, silent = true)
+            }.onFailure { err ->
+                _statusBanner.value = "Simkl update failed: ${err.message ?: "Unable to update"}"
+            }
         }
     }
 

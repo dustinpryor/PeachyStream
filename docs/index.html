@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=1.0.21-m2" />
+  <link rel="stylesheet" href="./styles.css?v=1.0.22" />
 </head>
 <body>
   <header class="site-header">
@@ -139,7 +139,7 @@
                 <path d="M72.5,65 C69.8,71.2 64.5,76.2 58.2,79.5" stroke="#FFC0A3" stroke-width="1.7" stroke-linecap="round" fill="none" opacity="0.45"/>
               </g>
             </svg>
-            <span class="hero-eyebrow">Android Mobile, Tablet &amp; TV &bull; <span data-version-tag>v1.0.21</span></span>
+            <span class="hero-eyebrow">Android Mobile, Tablet &amp; TV &bull; <span data-version-tag>v1.0.22</span></span>
           </div>
 
           <h1>Cinema-grade IPTV, built for the way you actually watch.</h1>
@@ -154,7 +154,7 @@
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span id="hero-download-label">Download v1.0.21 APK</span>
+              <span id="hero-download-label">Download v1.0.22 APK</span>
             </a>
             <a id="hero-github-btn" class="btn btn-secondary" href="https://github.com/dustinpryor/PeachyStream" target="_blank" rel="noopener noreferrer">
               View Source on GitHub
@@ -553,7 +553,7 @@
     <section class="section" id="highlights">
       <div class="container">
         <div class="section-header reveal">
-          <p class="section-kicker">What&rsquo;s New in v1.0.15 &ndash; v1.0.21</p>
+          <p class="section-kicker">What&rsquo;s New in v1.0.15 &ndash; v1.0.22</p>
           <h2>Built like a flagship streaming app on phone, tablet &amp; TV.</h2>
           <p>Major recent releases introduced a personalized Home hub, a TV-remote-first Live EPG overhaul, fixed multi-day sports schedules, and a clean 5-page Settings layout.</p>
         </div>
@@ -641,12 +641,12 @@
           </article>
 
           <article class="feature-item reveal">
-            <span class="feature-index">04 / MOVIES, SHOWS &amp; DISCOVERY</span>
-            <h3>Related Titles, Clickable Cast &amp; Resume + Start Over</h3>
-            <p>Dedicated Movies and Shows tabs with season breakdowns, optional TMDB metadata, and deep cross-library discovery.</p>
+            <span class="feature-index">04 / MOVIES, SHOWS &amp; SIMKL SYNC</span>
+            <h3>Related Titles, Clickable Cast &amp; Optional Simkl Sync</h3>
+            <p>Dedicated Movies and Shows tabs with season breakdowns, optional TMDB metadata, and optional two-way Simkl watchlist &amp; progress sync.</p>
             <ul class="feature-points">
-              <li>Related titles linked directly on VOD info pages (placed below episodes on shows)</li>
-              <li>Click any actor to explore other Movies &amp; Shows they appear in across your library</li>
+              <li>Optional Simkl AUTH V2 QR/PIN linking with separate Simkl Watchlist shelves, watched checkmarks &amp; scrobbling (newest progress wins)</li>
+              <li>Related titles &amp; clickable cast linked directly across your library (built-in local tracking stays untouched without Simkl)</li>
               <li>Default Resume with 1-tap Start Over everywhere plus toggleable Auto-Play Next Episode</li>
             </ul>
           </article>
@@ -669,7 +669,7 @@
             <ul class="feature-points">
               <li>Removed per-page search bars for frictionless Android TV remote browsing</li>
               <li>Touch-and-hold on mobile or 850 ms hold-OK on TV with accidental-click guard</li>
-              <li>Quick Favorite, Resume, Restart, Catch-Up &amp; Hide Category menus everywhere</li>
+              <li>Quick Favorite, Simkl Watchlist, Resume, Restart, Catch-Up &amp; Hide Category menus everywhere</li>
             </ul>
           </article>
 
@@ -678,7 +678,7 @@
             <h3>Cleanly Organized Settings &amp; Custom Looks</h3>
             <p>Renamed from Profiles to <strong>Settings</strong> with five focused pages, fast progressive sync, and 14 dark &amp; light built-in themes.</p>
             <ul class="feature-points">
-              <li>Playlists &amp; Sync, Appearance &amp; Startup, Playback &amp; SkipDB, Categories/TMDB/Lock, Backup &amp; Updates</li>
+              <li>Playlists &amp; Sync, Appearance &amp; Startup, Playback &amp; SkipDB, Categories/Simkl/TMDB/Lock, Backup &amp; Updates</li>
               <li>Two-pane sidebar on TV/tablet with stepped Back navigation; hub + sub-pages on phone</li>
               <li>Independent WorkManager background auto-sync schedules &amp; instant category hiding</li>
             </ul>
@@ -746,7 +746,7 @@
 
           <div class="tv-adb-row">
             <span>Prefer sideloading via ADB?</span>
-            <code id="adb-install-cmd">adb install -r PeachyStream-v1.0.21.apk</code>
+            <code id="adb-install-cmd">adb install -r PeachyStream-v1.0.22.apk</code>
           </div>
         </div>
       </div>
@@ -756,8 +756,8 @@
       <div class="container">
         <div class="release-box reveal">
           <div>
-            <span class="release-tag" data-version-tag>v1.0.21</span>
-            <h3 id="release-title">PeachyStream v1.0.21 (Build 22)</h3>
+            <span class="release-tag" data-version-tag>v1.0.22</span>
+            <h3 id="release-title">PeachyStream v1.0.22 (Build 23)</h3>
             <p class="release-summary" id="release-summary">
               Fixes missing previous and future sports games (NBA, NHL, EPL, La Liga) via individual timezone-safe daily fetching and 72-hour EPG matching, disables subtitles by default across playback, renames Profiles to Settings, and reorganizes Settings into five adaptive pages for phones, tablets, and Android TV.
             </p>
@@ -767,7 +767,7 @@
             <a id="release-download-btn" class="btn btn-primary" data-apk-download href="https://github.com/dustinpryor/PeachyStream/releases/latest/download/PeachyStream-latest.apk">
               Download Latest APK
             </a>
-            <a id="release-notes-btn" class="btn btn-secondary" data-release-link href="https://github.com/dustinpryor/PeachyStream/releases/tag/v1.0.21" target="_blank" rel="noopener noreferrer">
+            <a id="release-notes-btn" class="btn btn-secondary" data-release-link href="https://github.com/dustinpryor/PeachyStream/releases/tag/v1.0.22" target="_blank" rel="noopener noreferrer">
               View Release Notes on GitHub
             </a>
             <div class="release-stats" id="release-stats">10.0 MB &bull; TV Downloader: 4119288 &bull; Android 7.0+ &amp; TV</div>
@@ -796,6 +796,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=1.0.21-m2" defer></script>
+  <script src="./app.js?v=1.0.22" defer></script>
 </body>
 </html>

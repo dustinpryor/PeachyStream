@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -66,6 +67,20 @@ data class SportsHubPreferences(
     val favoriteTeams: Set<String> = emptySet()
 )
 
+data class SimklPreferences(
+    val accessToken: String = "",
+    val refreshToken: String = "",
+    val tokenExpiresAtMs: Long = 0L,
+    val username: String = "",
+    val accountType: String = "",
+    val scrobbleEnabled: Boolean = true,
+    val activitiesSnapshotJson: String = "",
+    val lastSyncAtMs: Long = 0L
+) {
+    val isConnected: Boolean
+        get() = accessToken.isNotBlank() || refreshToken.isNotBlank()
+}
+
 class AppPreferences(private val context: Context) {
 
     val defaultLiveViewMode: String = LivePreviewPolicy.defaultLiveViewMode(isAndroidTv(context))
@@ -92,6 +107,16 @@ class AppPreferences(private val context: Context) {
         val SPORTS_HIDDEN_LEAGUES = stringSetPreferencesKey("sports_hidden_leagues")
         val SPORTS_FAVORITE_LEAGUES = stringSetPreferencesKey("sports_favorite_leagues")
         val SPORTS_FAVORITE_TEAMS = stringSetPreferencesKey("sports_favorite_teams")
+
+        // Simkl AUTH V2 device-local session (kept separate from cross-device JSON backups)
+        val SIMKL_ACCESS_TOKEN = stringPreferencesKey("simkl_access_token")
+        val SIMKL_REFRESH_TOKEN = stringPreferencesKey("simkl_refresh_token")
+        val SIMKL_TOKEN_EXPIRES_AT_MS = longPreferencesKey("simkl_token_expires_at_ms")
+        val SIMKL_USERNAME = stringPreferencesKey("simkl_username")
+        val SIMKL_ACCOUNT_TYPE = stringPreferencesKey("simkl_account_type")
+        val SIMKL_SCROBBLE_ENABLED = booleanPreferencesKey("simkl_scrobble_enabled")
+        val SIMKL_ACTIVITIES_SNAPSHOT = stringPreferencesKey("simkl_activities_snapshot")
+        val SIMKL_LAST_SYNC_AT_MS = longPreferencesKey("simkl_last_sync_at_ms")
     }
 
     val playerSettings: Flow<PlayerSettings> = context.settingsDataStore.data.map { prefs ->
@@ -122,6 +147,19 @@ class AppPreferences(private val context: Context) {
             hiddenLeagues = prefs[Keys.SPORTS_HIDDEN_LEAGUES] ?: emptySet(),
             favoriteLeagues = prefs[Keys.SPORTS_FAVORITE_LEAGUES] ?: emptySet(),
             favoriteTeams = prefs[Keys.SPORTS_FAVORITE_TEAMS] ?: emptySet()
+        )
+    }
+
+    val simklPreferences: Flow<SimklPreferences> = context.settingsDataStore.data.map { prefs ->
+        SimklPreferences(
+            accessToken = prefs[Keys.SIMKL_ACCESS_TOKEN] ?: "",
+            refreshToken = prefs[Keys.SIMKL_REFRESH_TOKEN] ?: "",
+            tokenExpiresAtMs = prefs[Keys.SIMKL_TOKEN_EXPIRES_AT_MS] ?: 0L,
+            username = prefs[Keys.SIMKL_USERNAME] ?: "",
+            accountType = prefs[Keys.SIMKL_ACCOUNT_TYPE] ?: "",
+            scrobbleEnabled = prefs[Keys.SIMKL_SCROBBLE_ENABLED] ?: true,
+            activitiesSnapshotJson = prefs[Keys.SIMKL_ACTIVITIES_SNAPSHOT] ?: "",
+            lastSyncAtMs = prefs[Keys.SIMKL_LAST_SYNC_AT_MS] ?: 0L
         )
     }
 
@@ -275,6 +313,52 @@ class AppPreferences(private val context: Context) {
                 current.add(cleaned)
             }
             prefs[Keys.SPORTS_FAVORITE_TEAMS] = current
+        }
+    }
+
+    suspend fun saveSimklAuth(
+        accessToken: String,
+        refreshToken: String,
+        tokenExpiresAtMs: Long
+    ) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.SIMKL_ACCESS_TOKEN] = accessToken.trim()
+            if (refreshToken.isNotBlank()) {
+                prefs[Keys.SIMKL_REFRESH_TOKEN] = refreshToken.trim()
+            }
+            prefs[Keys.SIMKL_TOKEN_EXPIRES_AT_MS] = tokenExpiresAtMs
+        }
+    }
+
+    suspend fun setSimklUserProfile(username: String, accountType: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.SIMKL_USERNAME] = username.trim()
+            prefs[Keys.SIMKL_ACCOUNT_TYPE] = accountType.trim()
+        }
+    }
+
+    suspend fun setSimklScrobbleEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.SIMKL_SCROBBLE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSimklSyncState(activitiesSnapshotJson: String, lastSyncAtMs: Long) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.SIMKL_ACTIVITIES_SNAPSHOT] = activitiesSnapshotJson
+            prefs[Keys.SIMKL_LAST_SYNC_AT_MS] = lastSyncAtMs
+        }
+    }
+
+    suspend fun clearSimklSession() {
+        context.settingsDataStore.edit { prefs ->
+            prefs.remove(Keys.SIMKL_ACCESS_TOKEN)
+            prefs.remove(Keys.SIMKL_REFRESH_TOKEN)
+            prefs.remove(Keys.SIMKL_TOKEN_EXPIRES_AT_MS)
+            prefs.remove(Keys.SIMKL_USERNAME)
+            prefs.remove(Keys.SIMKL_ACCOUNT_TYPE)
+            prefs.remove(Keys.SIMKL_ACTIVITIES_SNAPSHOT)
+            prefs.remove(Keys.SIMKL_LAST_SYNC_AT_MS)
         }
     }
 }

@@ -23,8 +23,9 @@ A native Android IPTV client built with **Kotlin**, **Jetpack Compose**, **Mater
 - **Universal App Search & Press-and-Hold Quick Actions**:
   - Clean header-free browsing pages powered by **Universal Search** across **Live TV channels** (+ currently airing EPG), **Movies**, **TV Shows**, and **Sports** from one screen (no unwanted TV keyboard popups).
   - Touch-and-hold on mobile or 850 ms hold-OK on TV anywhere (channels, EPG grid, VOD posters, related titles, cast, episodes, sports, search results) for quick Favorite, Resume, Restart, Catch-Up, or Hide Category actions.
-- **Movies & Shows (VOD), Related Titles & Clickable Cast**:
+- **Movies & Shows (VOD), Related Titles, Clickable Cast & Optional Simkl Sync**:
   - Separate **Movies** and **Shows** tabs with **Recently Watched** and last-10 **Favorites** shelves, independent persisted sort orders, and clean **Season** breakdowns.
+  - **Optional Simkl Sync (AUTH V2)**: Connect via QR code or `simkl.com/pin` in Settings to add dedicated **Simkl Watchlist** shelves (kept separate from local Favorites), watched checkmarks on movies & individual episodes, two-way real-time scrobbling (`start`/`pause`/`stop`), and cross-device resume (**newest progress wins**). Built-in local tracking remains completely untouched when Simkl is not connected.
   - Full VOD details page with plot, genres, runtime, optional custom **TMDB API Key** (v3/v4) with Xtream fallback, **Related Titles** (placed cleanly below episodes on shows), and **clickable cast members** listing other movies and shows they appear in.
   - Resumes Movies & Episodes where you left off by default with **1-tap Start Over** everywhere, plus optional **Auto-Play Next Episode** on completion or when skipping End Credits.
 - **Media3 + FFmpeg Fullscreen Player, SkipDB.tv & Clean Subtitle Defaults**:
@@ -33,7 +34,7 @@ A native Android IPTV client built with **Kotlin**, **Jetpack Compose**, **Mater
   - Open **SkipDB.tv** intro, recap, credits & preview skipping (with IMDb suggestion fallback, zero API key needed) and optional Auto-Skip toggle.
   - **Continuous Picture-in-Picture (PiP)** with Android 12+ auto-enter and floating Play/Pause controls, aspect ratio modes, and playback speed.
 - **Reorganized 5-Page Settings & 14 Built-In Themes**:
-  - Renamed from **Profiles** to **Settings** with five focused pages (**Playlists & Sync**, **Appearance & Startup**, **Playback & SkipDB**, **Categories, Metadata & Lock**, and **Backup & Updates**) — two-pane sidebar on TV/tablet with stepped Back navigation, hub + sub-pages on phone.
+  - Renamed from **Profiles** to **Settings** with five focused pages (**Playlists & Sync**, **Appearance & Startup**, **Playback & SkipDB**, **Categories, Simkl & Metadata**, and **Backup & Updates**) — two-pane sidebar on TV/tablet with stepped Back navigation, hub + sub-pages on phone.
   - Independent WorkManager background auto-sync schedules for Playlist and EPG, in-app **GitHub Releases updater** with per-build changelogs, animated illustrated peach branding, and **14 built-in dark & light themes** (defaulting to **Peachy Glow**).
 
 ## Build & Test

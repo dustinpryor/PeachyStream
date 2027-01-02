@@ -162,6 +162,8 @@ dependencies {
 
     // Image Loading (Channel logos, VOD posters, Sports team badges)
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // QR Code matrix generator for Simkl TV/remote device linking
+    implementation("com.google.zxing:core:3.5.3")
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")

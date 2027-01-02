@@ -808,6 +808,31 @@ interface VodDao {
         limit: Int = 40
     ): List<VodItemEntity>
 
+    @Query(
+        """
+        SELECT * FROM vod_items
+        WHERE profileId = :profileId
+          AND vodType = :vodType
+          AND (:hideAdult = 0 OR isAdult = 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM hidden_categories hc
+            WHERE hc.profileId = vod_items.profileId
+              AND hc.scope = vod_items.vodType
+              AND hc.categoryName = vod_items.categoryName
+          )
+          AND name LIKE '%' || :query || '%'
+        ORDER BY CAST(rating AS REAL) DESC, releaseYear DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun findVodByTypeAndTitleFragment(
+        profileId: Long,
+        vodType: String,
+        query: String,
+        hideAdult: Boolean,
+        limit: Int = 12
+    ): List<VodItemEntity>
+
     @Query("DELETE FROM vod_items WHERE profileId = :profileId AND vodType = :vodType")
     suspend fun deleteForProfileByType(profileId: Long, vodType: String)
 
@@ -940,3 +965,73 @@ interface HiddenCategoryDao {
     @Query("DELETE FROM hidden_categories WHERE profileId = :profileId")
     suspend fun deleteForProfile(profileId: Long)
 }
+
+@Dao
+interface SimklDao {
+    @Query("SELECT * FROM simkl_watchlist ORDER BY lastWatchedAtMs DESC, updatedAtMs DESC, title COLLATE NOCASE ASC")
+    fun observeWatchlist(): Flow<List<SimklWatchlistEntity>>
+
+    @Query("SELECT * FROM simkl_watchlist")
+    suspend fun getWatchlistSnapshot(): List<SimklWatchlistEntity>
+
+    @Query("SELECT simklId FROM simkl_watchlist")
+    suspend fun getAllWatchlistSimklIds(): List<Long>
+
+    @Query("SELECT * FROM simkl_watchlist WHERE simklId = :simklId LIMIT 1")
+    suspend fun getWatchlistItem(simklId: Long): SimklWatchlistEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWatchlistItems(items: List<SimklWatchlistEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWatchlistItem(item: SimklWatchlistEntity)
+
+    @Query("DELETE FROM simkl_watchlist WHERE simklId = :simklId")
+    suspend fun deleteWatchlistItem(simklId: Long)
+
+    @Query("DELETE FROM simkl_watchlist WHERE simklId IN (:simklIds)")
+    suspend fun deleteWatchlistByIds(simklIds: List<Long>)
+
+    @Query("DELETE FROM simkl_watchlist")
+    suspend fun clearWatchlist()
+
+    @Query("SELECT * FROM simkl_watched_episodes WHERE simklShowId = :simklShowId")
+    fun observeWatchedEpisodesForShow(simklShowId: Long): Flow<List<SimklWatchedEpisodeEntity>>
+
+    @Query("SELECT * FROM simkl_watched_episodes")
+    fun observeAllWatchedEpisodes(): Flow<List<SimklWatchedEpisodeEntity>>
+
+    @Query("SELECT * FROM simkl_watched_episodes WHERE simklShowId = :simklShowId")
+    suspend fun getWatchedEpisodesForShow(simklShowId: Long): List<SimklWatchedEpisodeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWatchedEpisodes(episodes: List<SimklWatchedEpisodeEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWatchedEpisode(episode: SimklWatchedEpisodeEntity)
+
+    @Query("DELETE FROM simkl_watched_episodes WHERE simklShowId = :simklShowId AND season = :season AND episode = :episode")
+    suspend fun deleteWatchedEpisode(simklShowId: Long, season: Int, episode: Int)
+
+    @Query("DELETE FROM simkl_watched_episodes WHERE simklShowId IN (:simklShowIds)")
+    suspend fun deleteWatchedEpisodesForShows(simklShowIds: List<Long>)
+
+    @Query("DELETE FROM simkl_watched_episodes")
+    suspend fun clearWatchedEpisodes()
+
+    @Query("SELECT * FROM simkl_playback ORDER BY pausedAtMs DESC")
+    fun observePlaybacks(): Flow<List<SimklPlaybackEntity>>
+
+    @Query("SELECT * FROM simkl_playback ORDER BY pausedAtMs DESC")
+    suspend fun getPlaybacksSnapshot(): List<SimklPlaybackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlaybacks(items: List<SimklPlaybackEntity>)
+
+    @Query("DELETE FROM simkl_playback WHERE mediaType = :mediaType")
+    suspend fun clearPlaybacksByType(mediaType: String)
+
+    @Query("DELETE FROM simkl_playback")
+    suspend fun clearPlaybacks()
+}
+

@@ -30,8 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
@@ -73,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -84,6 +88,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.peachystream.iptv.data.local.SeriesEpisodeEntity
+import com.peachystream.iptv.data.local.SimklWatchlistEntity
 import com.peachystream.iptv.data.local.VodItemEntity
 import com.peachystream.iptv.data.local.VodSortOrder
 import com.peachystream.iptv.data.local.VodType
@@ -91,12 +96,20 @@ import com.peachystream.iptv.data.remote.LinkedActorFilmography
 import com.peachystream.iptv.data.remote.LinkedVodCredit
 import com.peachystream.iptv.data.remote.VodCastMember
 import com.peachystream.iptv.data.remote.VodRichMetadata
+import com.peachystream.iptv.data.simkl.SimklConfig
+import com.peachystream.iptv.data.simkl.SimklLibraryMatcher
+import com.peachystream.iptv.data.simkl.SimklMatchedVod
+import com.peachystream.iptv.data.simkl.SimklWatchlistStatus
 import com.peachystream.iptv.player.VodResumeHelper
 import com.peachystream.iptv.ui.ListFilterState
 import com.peachystream.iptv.ui.components.ActorQuickActionsDialog
 import com.peachystream.iptv.ui.components.EpisodeQuickActionsDialog
+import com.peachystream.iptv.ui.components.SimklAttributionPill
+import com.peachystream.iptv.ui.components.SimklStatusPill
+import com.peachystream.iptv.ui.components.SimklWatchlistStatusDialog
 import com.peachystream.iptv.ui.components.SortOrderDialog
 import com.peachystream.iptv.ui.components.VodQuickActionsDialog
+import com.peachystream.iptv.ui.components.openExternalUrlSafely
 import com.peachystream.iptv.ui.theme.PeachyColors
 import com.peachystream.iptv.ui.theme.tvFocusHighlight
 
@@ -111,6 +124,10 @@ fun VodScreen(
     sortOrder: VodSortOrder = VodSortOrder.NAME_ASC,
     recentlyWatched: List<VodItemEntity>,
     recentFavorites: List<VodItemEntity>,
+    simklConnected: Boolean = false,
+    simklWatchlistItems: List<SimklWatchlistEntity> = emptyList(),
+    simklWatchlistShelf: List<SimklMatchedVod> = emptyList(),
+    simklWatchedEpisodesByShowId: Map<Long, Set<Pair<Int, Int>>> = emptyMap(),
     selectedSeriesEpisodes: List<SeriesEpisodeEntity>,
     isLoadingEpisodes: Boolean,
     selectedVodMetadata: VodRichMetadata? = null,
@@ -140,11 +157,15 @@ fun VodScreen(
     onPlayMovie: (VodItemEntity, startFromBeginning: Boolean) -> Unit,
     onPlayEpisode: (VodItemEntity, SeriesEpisodeEntity, startFromBeginning: Boolean) -> Unit,
     onToggleFavorite: (VodItemEntity) -> Unit,
+    onSetSimklWatchlistStatus: (VodItemEntity, SimklWatchlistStatus) -> Unit = { _, _ -> },
+    onSetSimklMovieWatched: (VodItemEntity, Boolean) -> Unit = { _, _ -> },
+    onSetSimklEpisodeWatched: (VodItemEntity, SeriesEpisodeEntity, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var selectedVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
     var detailHistory by remember(fixedVodType) { mutableStateOf<List<VodItemEntity>>(emptyList()) }
     var longPressedVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
+    var simklPickerVod by remember(fixedVodType) { mutableStateOf<VodItemEntity?>(null) }
     var showSortDialog by remember(fixedVodType) { mutableStateOf(false) }
 
     val searchQuery = filterState.query
@@ -398,8 +419,51 @@ fun VodScreen(
                     }
                 }
 
+                // 3. Dedicated Simkl Watchlist shelf (separate from local Favorites; shown only when Simkl is connected)
+                if (showTopShelves && simklConnected && simklWatchlistShelf.isNotEmpty()) {
+                    item(key = "shelf_simkl_watchlist", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Bookmark,
+                                        contentDescription = null,
+                                        tint = PeachyColors.PeachPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Simkl Watchlist",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PeachyColors.TextPrimary
+                                    )
+                                }
+                                SimklAttributionPill()
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(simklWatchlistShelf, key = { "simkl_${it.vod.id}" }) { entry ->
+                                    VodShelfCard(
+                                        item = entry.vod,
+                                        showProgress = entry.watchlist.status == SimklWatchlistStatus.WATCHING.apiKey,
+                                        showFavoriteBadge = entry.vod.isFavorite,
+                                        onClick = { selectedVod = entry.vod },
+                                        onLongClick = { longPressedVod = entry.vod }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Section label above main grid whenever top shelves are displayed
-                if (showTopShelves && (recentlyWatched.isNotEmpty() || recentFavorites.isNotEmpty()) && vodItems.isNotEmpty()) {
+                if (showTopShelves && (recentlyWatched.isNotEmpty() || recentFavorites.isNotEmpty() || (simklConnected && simklWatchlistShelf.isNotEmpty())) && vodItems.isNotEmpty()) {
                     item(key = "header_all_vod", span = { GridItemSpan(maxLineSpan) }) {
                         Text(
                             text = "All $screenTitle",
@@ -451,6 +515,11 @@ fun VodScreen(
     }
 
     longPressedVod?.let { item ->
+        val matchedSimkl = remember(item.id, simklWatchlistItems, simklConnected) {
+            if (simklConnected) SimklLibraryMatcher.matchVodToWatchlist(item, simklWatchlistItems) else null
+        }
+        val statusLabel = SimklWatchlistStatus.fromApiKey(matchedSimkl?.status)?.label
+        val isWatched = matchedSimkl?.status == SimklWatchlistStatus.COMPLETED.apiKey
         VodQuickActionsDialog(
             item = item,
             onToggleFavorite = { onToggleFavorite(item) },
@@ -461,7 +530,25 @@ fun VodScreen(
                 null
             },
             onHideCategory = onHideCategory,
+            simklConnected = simklConnected,
+            simklStatusLabel = statusLabel,
+            simklIsWatched = isWatched,
+            onOpenSimklWatchlist = { simklPickerVod = item },
+            onToggleSimklMovieWatched = { watched -> onSetSimklMovieWatched(item, watched) },
             onDismiss = { longPressedVod = null }
+        )
+    }
+
+    simklPickerVod?.let { item ->
+        val matchedSimkl = remember(item.id, simklWatchlistItems) {
+            SimklLibraryMatcher.matchVodToWatchlist(item, simklWatchlistItems)
+        }
+        SimklWatchlistStatusDialog(
+            title = item.name,
+            vodType = if (item.vodType == VodType.MOVIE.name) VodType.MOVIE else VodType.SERIES,
+            currentMatch = matchedSimkl,
+            onSelectStatus = { status -> onSetSimklWatchlistStatus(item, status) },
+            onDismiss = { simklPickerVod = null }
         )
     }
 
@@ -478,6 +565,12 @@ fun VodScreen(
             isLoadingActorFilmography = isLoadingActorFilmography,
             actorFilmographyError = actorFilmographyError,
             hasTmdbApiKey = hasTmdbApiKey,
+            simklConnected = simklConnected,
+            simklWatchlistItems = simklWatchlistItems,
+            simklWatchedEpisodesByShowId = simklWatchedEpisodesByShowId,
+            onSetSimklWatchlistStatus = onSetSimklWatchlistStatus,
+            onSetSimklMovieWatched = onSetSimklMovieWatched,
+            onSetSimklEpisodeWatched = onSetSimklEpisodeWatched,
             canNavigateBack = detailHistory.isNotEmpty(),
             onNavigateBack = {
                 val prev = detailHistory.lastOrNull()
@@ -788,6 +881,12 @@ internal fun VodDetailDialog(
     isLoadingActorFilmography: Boolean = false,
     actorFilmographyError: String? = null,
     hasTmdbApiKey: Boolean,
+    simklConnected: Boolean = false,
+    simklWatchlistItems: List<SimklWatchlistEntity> = emptyList(),
+    simklWatchedEpisodesByShowId: Map<Long, Set<Pair<Int, Int>>> = emptyMap(),
+    onSetSimklWatchlistStatus: (VodItemEntity, SimklWatchlistStatus) -> Unit = { _, _ -> },
+    onSetSimklMovieWatched: (VodItemEntity, Boolean) -> Unit = { _, _ -> },
+    onSetSimklEpisodeWatched: (VodItemEntity, SeriesEpisodeEntity, Boolean) -> Unit = { _, _, _ -> },
     canNavigateBack: Boolean = false,
     onNavigateBack: () -> Unit = {},
     onSelectRelatedVod: (VodItemEntity) -> Unit = {},
@@ -806,6 +905,7 @@ internal fun VodDetailDialog(
     onToggleFavorite: () -> Unit
 ) {
     val isSeries = item.vodType == VodType.SERIES.name
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val clipboardManager = LocalClipboardManager.current
     var quickActionEpisode by remember(item.id) { mutableStateOf<SeriesEpisodeEntity?>(null) }
@@ -813,6 +913,20 @@ internal fun VodDetailDialog(
     var activeActorInitialTab by remember(item.id) { mutableStateOf(ActorFilmographyTab.ALL) }
     var longPressedActor by remember(item.id) { mutableStateOf<VodCastMember?>(null) }
     var longPressedRelatedVod by remember(item.id) { mutableStateOf<VodItemEntity?>(null) }
+    var showSimklStatusPicker by remember(item.id) { mutableStateOf(false) }
+    var simklPickerRelatedVod by remember(item.id) { mutableStateOf<VodItemEntity?>(null) }
+
+    val matchedSimkl = remember(item.id, simklWatchlistItems, simklConnected) {
+        if (simklConnected) SimklLibraryMatcher.matchVodToWatchlist(item, simklWatchlistItems) else null
+    }
+    val watchedEpisodeSet = remember(matchedSimkl?.simklId, simklWatchedEpisodesByShowId, simklConnected) {
+        if (simklConnected && matchedSimkl != null) {
+            simklWatchedEpisodesByShowId[matchedSimkl.simklId].orEmpty()
+        } else {
+            emptySet()
+        }
+    }
+    val isSimklMovieWatched = !isSeries && matchedSimkl?.status == SimklWatchlistStatus.COMPLETED.apiKey
 
     LaunchedEffect(item.id) {
         onLoadMetadata()
@@ -1047,6 +1161,9 @@ internal fun VodDetailDialog(
                             if (item.categoryName.isNotBlank()) {
                                 MetaPill(item.categoryName)
                             }
+                            if (simklConnected && matchedSimkl != null) {
+                                SimklStatusPill(statusKey = matchedSimkl.status)
+                            }
                         }
 
                         if (displayGenres.isNotEmpty()) {
@@ -1151,6 +1268,74 @@ internal fun VodDetailDialog(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Start $epCode Over")
+                                }
+                            }
+                        }
+
+                        // Simkl Watchlist, Watched & Attribution Controls (only when Simkl is connected)
+                        if (simklConnected) {
+                            val currentStatusLabel = SimklWatchlistStatus.fromApiKey(matchedSimkl?.status)?.label
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showSimklStatusPicker = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Bookmark,
+                                        contentDescription = null,
+                                        tint = PeachyColors.PeachPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (currentStatusLabel != null) "Simkl: $currentStatusLabel" else "Simkl Watchlist",
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (!isSeries) {
+                                    OutlinedButton(
+                                        onClick = { onSetSimklMovieWatched(item, !isSimklMovieWatched) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = null,
+                                            tint = if (isSimklMovieWatched) PeachyColors.LiveEmerald else PeachyColors.TextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isSimklMovieWatched) "Watched" else "Mark Watched",
+                                            color = if (isSimklMovieWatched) PeachyColors.LiveEmerald else PeachyColors.TextPrimary
+                                        )
+                                    }
+                                }
+                                if (matchedSimkl != null && matchedSimkl.simklId > 0L) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val url = SimklConfig.simklWebUrl(
+                                                simklType = matchedSimkl.simklType,
+                                                simklId = matchedSimkl.simklId,
+                                                slug = matchedSimkl.slug
+                                            )
+                                            openExternalUrlSafely(context, url)
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("View on Simkl")
+                                    }
                                 }
                             }
                         }
@@ -1423,6 +1608,8 @@ internal fun VodDetailDialog(
                             } else {
                                 0f
                             }
+                            val isEpWatchedOnSimkl = simklConnected &&
+                                ((ep.seasonNumber to ep.episodeNumber) in watchedEpisodeSet)
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = PeachyColors.SurfaceDark,
@@ -1443,15 +1630,32 @@ internal fun VodDetailDialog(
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = PeachyColors.PeachPrimary.copy(alpha = 0.18f)
+                                            color = if (isEpWatchedOnSimkl) {
+                                                PeachyColors.LiveEmerald.copy(alpha = 0.2f)
+                                            } else {
+                                                PeachyColors.PeachPrimary.copy(alpha = 0.18f)
+                                            }
                                         ) {
-                                            Text(
-                                                text = "E%02d".format(ep.episodeNumber),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = PeachyColors.PeachPrimary,
-                                                fontWeight = FontWeight.Bold,
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                                            )
+                                            ) {
+                                                if (isEpWatchedOnSimkl) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.CheckCircle,
+                                                        contentDescription = "Watched on Simkl",
+                                                        tint = PeachyColors.LiveEmerald,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "E%02d".format(ep.episodeNumber),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (isEpWatchedOnSimkl) PeachyColors.LiveEmerald else PeachyColors.PeachPrimary,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -1472,6 +1676,7 @@ internal fun VodDetailDialog(
                                                 )
                                             }
                                             val subParts = buildList {
+                                                if (isEpWatchedOnSimkl) add("Watched")
                                                 if (epResumeMs > 0L) {
                                                     add("Resume at ${VodResumeHelper.formatTimestamp(epResumeMs)}")
                                                 }
@@ -1483,7 +1688,11 @@ internal fun VodDetailDialog(
                                                 Text(
                                                     text = subParts.joinToString(" • "),
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = if (epResumeMs > 0L) PeachyColors.PeachPrimary else PeachyColors.TextSecondary
+                                                    color = when {
+                                                        epResumeMs > 0L -> PeachyColors.PeachPrimary
+                                                        isEpWatchedOnSimkl -> PeachyColors.LiveEmerald
+                                                        else -> PeachyColors.TextSecondary
+                                                    }
                                                 )
                                             }
                                         }
@@ -1596,12 +1805,26 @@ internal fun VodDetailDialog(
         }
     }
 
+    if (showSimklStatusPicker && simklConnected) {
+        SimklWatchlistStatusDialog(
+            title = displayTitle,
+            vodType = if (isSeries) VodType.SERIES else VodType.MOVIE,
+            currentMatch = matchedSimkl,
+            onSelectStatus = { status -> onSetSimklWatchlistStatus(item, status) },
+            onDismiss = { showSimklStatusPicker = false }
+        )
+    }
+
     quickActionEpisode?.let { ep ->
+        val epWatched = simklConnected && ((ep.seasonNumber to ep.episodeNumber) in watchedEpisodeSet)
         EpisodeQuickActionsDialog(
             episodeTitle = VodSeasonOrganizer.cleanEpisodeTitle(ep),
             seasonEpisodeCode = "S%02dE%02d".format(ep.seasonNumber, ep.episodeNumber),
             resumePositionMs = ep.resumePositionMs,
             durationMs = ep.durationMs,
+            simklConnected = simklConnected,
+            simklEpisodeWatched = epWatched,
+            onToggleSimklEpisodeWatched = { watched -> onSetSimklEpisodeWatched(item, ep, watched) },
             onResume = { onPlayEpisode(ep, false) },
             onStartOver = { onPlayEpisode(ep, true) },
             onDismiss = { quickActionEpisode = null }
@@ -1666,6 +1889,9 @@ internal fun VodDetailDialog(
     }
 
     longPressedRelatedVod?.let { rel ->
+        val relSimkl = remember(rel.id, simklWatchlistItems, simklConnected) {
+            if (simklConnected) SimklLibraryMatcher.matchVodToWatchlist(rel, simklWatchlistItems) else null
+        }
         VodQuickActionsDialog(
             item = rel,
             onToggleFavorite = { onToggleRelatedFavorite(rel) },
@@ -1680,7 +1906,25 @@ internal fun VodDetailDialog(
                 null
             },
             onHideCategory = onHideCategory,
+            simklConnected = simklConnected,
+            simklStatusLabel = SimklWatchlistStatus.fromApiKey(relSimkl?.status)?.label,
+            simklIsWatched = relSimkl?.status == SimklWatchlistStatus.COMPLETED.apiKey,
+            onOpenSimklWatchlist = { simklPickerRelatedVod = rel },
+            onToggleSimklMovieWatched = { watched -> onSetSimklMovieWatched(rel, watched) },
             onDismiss = { longPressedRelatedVod = null }
+        )
+    }
+
+    simklPickerRelatedVod?.let { rel ->
+        val relSimkl = remember(rel.id, simklWatchlistItems) {
+            SimklLibraryMatcher.matchVodToWatchlist(rel, simklWatchlistItems)
+        }
+        SimklWatchlistStatusDialog(
+            title = rel.name,
+            vodType = if (rel.vodType == VodType.MOVIE.name) VodType.MOVIE else VodType.SERIES,
+            currentMatch = relSimkl,
+            onSelectStatus = { status -> onSetSimklWatchlistStatus(rel, status) },
+            onDismiss = { simklPickerRelatedVod = null }
         )
     }
 }

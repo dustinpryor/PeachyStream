@@ -16,9 +16,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VodUserStateEntity::class,
         SeriesEpisodeEntity::class,
         SportsChannelPinEntity::class,
-        HiddenCategoryEntity::class
+        HiddenCategoryEntity::class,
+        SimklWatchlistEntity::class,
+        SimklWatchedEpisodeEntity::class,
+        SimklPlaybackEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class PeachyDatabase : RoomDatabase() {
@@ -30,6 +33,7 @@ abstract class PeachyDatabase : RoomDatabase() {
     abstract fun episodeDao(): EpisodeDao
     abstract fun sportsPinDao(): SportsPinDao
     abstract fun hiddenCategoryDao(): HiddenCategoryDao
+    abstract fun simklDao(): SimklDao
 
     companion object {
         @Volatile
@@ -142,6 +146,73 @@ abstract class PeachyDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `simkl_watchlist` (
+                        `simklId` INTEGER NOT NULL,
+                        `mediaType` TEXT NOT NULL,
+                        `simklType` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `normalizedTitle` TEXT NOT NULL,
+                        `year` INTEGER NOT NULL DEFAULT 0,
+                        `slug` TEXT NOT NULL DEFAULT '',
+                        `imdbId` TEXT NOT NULL DEFAULT '',
+                        `tmdbId` TEXT NOT NULL DEFAULT '',
+                        `posterPath` TEXT NOT NULL DEFAULT '',
+                        `watchedEpisodesCount` INTEGER NOT NULL DEFAULT 0,
+                        `totalEpisodesCount` INTEGER NOT NULL DEFAULT 0,
+                        `nextToWatch` TEXT NOT NULL DEFAULT '',
+                        `lastWatchedAtMs` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAtMs` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`simklId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_simkl_watchlist_mediaType_status` ON `simkl_watchlist` (`mediaType`, `status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_simkl_watchlist_normalizedTitle` ON `simkl_watchlist` (`normalizedTitle`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_simkl_watchlist_imdbId` ON `simkl_watchlist` (`imdbId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_simkl_watchlist_tmdbId` ON `simkl_watchlist` (`tmdbId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `simkl_watched_episodes` (
+                        `simklShowId` INTEGER NOT NULL,
+                        `season` INTEGER NOT NULL,
+                        `episode` INTEGER NOT NULL,
+                        `watchedAtMs` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`simklShowId`, `season`, `episode`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_simkl_watched_episodes_simklShowId` ON `simkl_watched_episodes` (`simklShowId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `simkl_playback` (
+                        `playbackId` INTEGER NOT NULL,
+                        `mediaType` TEXT NOT NULL,
+                        `simklId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `normalizedTitle` TEXT NOT NULL,
+                        `year` INTEGER NOT NULL DEFAULT 0,
+                        `imdbId` TEXT NOT NULL DEFAULT '',
+                        `tmdbId` TEXT NOT NULL DEFAULT '',
+                        `season` INTEGER NOT NULL DEFAULT 0,
+                        `episode` INTEGER NOT NULL DEFAULT 0,
+                        `progressPercent` REAL NOT NULL DEFAULT 0.0,
+                        `pausedAtMs` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`playbackId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_simkl_playback_mediaType_normalizedTitle` ON `simkl_playback` (`mediaType`, `normalizedTitle`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_simkl_playback_simklId` ON `simkl_playback` (`simklId`)")
+            }
+        }
+
         fun getInstance(context: Context): PeachyDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -149,7 +220,14 @@ abstract class PeachyDatabase : RoomDatabase() {
                     PeachyDatabase::class.java,
                     "peachystream.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
+                    )
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }
@@ -157,3 +235,4 @@ abstract class PeachyDatabase : RoomDatabase() {
         }
     }
 }
+

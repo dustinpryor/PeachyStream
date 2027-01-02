@@ -196,3 +196,66 @@ data class HiddenCategoryEntity(
     val scope: String, // CategoryScope.name ("LIVE", "MOVIE", "SERIES")
     val categoryName: String
 )
+
+@Entity(
+    tableName = "simkl_watchlist",
+    indices = [
+        Index(value = ["mediaType", "status"]),
+        Index(value = ["normalizedTitle"]),
+        Index(value = ["imdbId"]),
+        Index(value = ["tmdbId"])
+    ]
+)
+data class SimklWatchlistEntity(
+    @PrimaryKey val simklId: Long,
+    val mediaType: String, // VodType.MOVIE.name or VodType.SERIES.name
+    val simklType: String, // "movie", "show", or "anime"
+    val status: String, // "watching", "plantowatch", "hold", "completed", "dropped"
+    val title: String,
+    val normalizedTitle: String,
+    val year: Int = 0,
+    val slug: String = "",
+    val imdbId: String = "",
+    val tmdbId: String = "",
+    val posterPath: String = "",
+    val watchedEpisodesCount: Int = 0,
+    val totalEpisodesCount: Int = 0,
+    val nextToWatch: String = "",
+    val lastWatchedAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
+)
+
+@Entity(
+    tableName = "simkl_watched_episodes",
+    primaryKeys = ["simklShowId", "season", "episode"],
+    indices = [Index(value = ["simklShowId"])]
+)
+data class SimklWatchedEpisodeEntity(
+    val simklShowId: Long,
+    val season: Int,
+    val episode: Int,
+    val watchedAtMs: Long = 0L
+)
+
+@Entity(
+    tableName = "simkl_playback",
+    indices = [
+        Index(value = ["mediaType", "normalizedTitle"]),
+        Index(value = ["simklId"])
+    ]
+)
+data class SimklPlaybackEntity(
+    @PrimaryKey val playbackId: Long,
+    val mediaType: String, // "MOVIE" or "EPISODE"
+    val simklId: Long,
+    val title: String,
+    val normalizedTitle: String,
+    val year: Int = 0,
+    val imdbId: String = "",
+    val tmdbId: String = "",
+    val season: Int = 0,
+    val episode: Int = 0,
+    val progressPercent: Double = 0.0,
+    val pausedAtMs: Long = 0L
+)
+

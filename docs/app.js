@@ -2,11 +2,11 @@
   const REPO = "dustinpryor/PeachyStream";
   const PERMANENT_APK_URL = `https://github.com/${REPO}/releases/latest/download/PeachyStream-latest.apk`;
   const FALLBACK = {
-    tag: "v1.0.21",
-    title: "PeachyStream v1.0.21 (Build 22)",
+    tag: "v1.0.22",
+    title: "PeachyStream v1.0.22 (Build 23)",
     apkUrl: PERMANENT_APK_URL,
-    releaseUrl: `https://github.com/${REPO}/releases/tag/v1.0.21`,
-    sizeLabel: "10.0 MB",
+    releaseUrl: `https://github.com/${REPO}/releases/tag/v1.0.22`,
+    sizeLabel: "10.2 MB",
     dateLabel: "Latest release"
   };
 

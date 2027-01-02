@@ -106,12 +106,15 @@ import com.peachystream.iptv.BuildConfig
 import com.peachystream.iptv.data.local.CategoryScope
 import com.peachystream.iptv.data.local.PlayerSettings
 import com.peachystream.iptv.data.local.PlaylistProfileEntity
+import com.peachystream.iptv.data.local.SimklPreferences
 import com.peachystream.iptv.data.sync.BackgroundSyncScheduler
 import com.peachystream.iptv.data.update.AppUpdateInfo
 import com.peachystream.iptv.data.update.AppUpdateState
 import com.peachystream.iptv.ui.MainDestination
 import com.peachystream.iptv.ui.components.PeachyLogo
 import com.peachystream.iptv.ui.components.SettingsBackAction
+import com.peachystream.iptv.ui.components.SimklAuthUiState
+import com.peachystream.iptv.ui.components.SimklConnectDialog
 import com.peachystream.iptv.ui.components.TvRemoteKeyPolicy
 import com.peachystream.iptv.ui.theme.AppThemePreset
 import com.peachystream.iptv.ui.theme.PeachyColors
@@ -141,8 +144,8 @@ private enum class SettingsPage(
         icon = Icons.Filled.PlayArrow
     ),
     CONTENT(
-        title = "Categories, Metadata & Lock",
-        subtitle = "Hide categories, TMDB key & parental PIN",
+        title = "Categories, Simkl & Metadata",
+        subtitle = "Simkl sync, TMDB key, hidden categories & PIN",
         icon = Icons.Filled.Tune
     ),
     BACKUP_UPDATES(
@@ -164,10 +167,19 @@ fun ProfilesSettingsScreen(
     hiddenLiveCount: Int = 0,
     hiddenMovieCount: Int = 0,
     hiddenShowCount: Int = 0,
+    simklPreferences: SimklPreferences = SimklPreferences(),
+    simklAuthState: SimklAuthUiState = SimklAuthUiState.Idle,
+    isSyncingSimkl: Boolean = false,
+    simklWatchlistCount: Int = 0,
     appUpdateState: AppUpdateState = AppUpdateState.Idle,
     isBackupBusy: Boolean = false,
     defaultBackupFileName: String = "PeachyStream-Backup.json",
     isTv: Boolean = false,
+    onConnectSimkl: () -> Unit = {},
+    onCancelSimklAuth: () -> Unit = {},
+    onSyncSimklNow: () -> Unit = {},
+    onSetSimklScrobbleEnabled: (Boolean) -> Unit = {},
+    onDisconnectSimkl: () -> Unit = {},
     onExportBackupUri: (Uri) -> Unit = {},
     onExportBackupFallback: () -> Unit = {},
     onImportBackupUri: (Uri) -> Unit = {},
@@ -205,6 +217,7 @@ fun ProfilesSettingsScreen(
     var showParentalDialog by remember { mutableStateOf(false) }
     var showUnlockDialog by remember { mutableStateOf(false) }
     var showEpgDialog by remember { mutableStateOf(false) }
+    var showSimklDisconnectConfirm by remember { mutableStateOf(false) }
     var tmdbKeyDraft by remember(playerSettings.tmdbApiKey) { mutableStateOf(playerSettings.tmdbApiKey) }
     var showTmdbKey by remember { mutableStateOf(false) }
     val dateFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.US) }
@@ -259,6 +272,7 @@ fun ProfilesSettingsScreen(
             SettingsPage.APPEARANCE -> activePreset.displayName
             SettingsPage.PLAYBACK -> if (playerSettings.skipDbEnabled) "SkipDB On" else "SkipDB Off"
             SettingsPage.CONTENT -> when {
+                simklPreferences.isConnected -> "Simkl On"
                 totalHiddenCategories > 0 -> "$totalHiddenCategories hidden"
                 activeProfile?.parentalLockEnabled == true -> "PIN Lock"
                 playerSettings.tmdbApiKey.isNotBlank() -> "TMDB On"
@@ -891,6 +905,169 @@ fun ProfilesSettingsScreen(
             }
 
             SettingsPage.CONTENT -> {
+                item(key = "simkl_sync_card") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Sync,
+                            contentDescription = null,
+                            tint = PeachyColors.PeachPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Simkl Sync (Watchlist & Progress)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PeachyColors.TextPrimary
+                        )
+                        if (simklPreferences.isConnected) {
+                            Surface(
+                                color = PeachyColors.LiveEmerald.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "Connected",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PeachyColors.LiveEmerald,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = PeachyColors.SurfaceDark)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (!simklPreferences.isConnected) {
+                                Text(
+                                    text = "Optional: Connect your Simkl account to sync your Plan to Watch & Watching lists, watched checkmarks, and cross-device playback progress. Local Favorites and built-in watch history stay untouched if you don't use Simkl.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = PeachyColors.TextSecondary
+                                )
+                                Button(
+                                    onClick = onConnectSimkl,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = PeachyColors.PeachPrimary,
+                                        contentColor = PeachyColors.OnPrimary
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Sync,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Connect Simkl Account", fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                val userDisplay = simklPreferences.username.ifBlank { "Simkl Member" }
+                                val syncInfo = buildList {
+                                    add("$simklWatchlistCount titles tracked")
+                                    if (simklPreferences.lastSyncAtMs > 0L) {
+                                        add("Synced ${dateFmt.format(Date(simklPreferences.lastSyncAtMs))}")
+                                    }
+                                }.joinToString(" • ")
+
+                                Text(
+                                    text = "Signed in as $userDisplay",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PeachyColors.TextPrimary
+                                )
+                                Text(
+                                    text = syncInfo,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PeachyColors.TextSecondary
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text(
+                                            text = "Auto-scrobble VOD playback",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = PeachyColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = "Sync start, pause, resume & watched checkmarks for Movies & Shows (newest progress wins).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = PeachyColors.TextSecondary
+                                        )
+                                    }
+                                    Switch(
+                                        checked = simklPreferences.scrobbleEnabled,
+                                        onCheckedChange = onSetSimklScrobbleEnabled,
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = PeachyColors.OnPrimary,
+                                            checkedTrackColor = PeachyColors.PeachPrimary
+                                        )
+                                    )
+                                }
+
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = onSyncSimklNow,
+                                        enabled = !isSyncingSimkl,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = PeachyColors.PeachPrimary,
+                                            contentColor = PeachyColors.OnPrimary
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                    ) {
+                                        if (isSyncingSimkl) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = PeachyColors.OnPrimary
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Syncing...", fontWeight = FontWeight.Bold)
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Filled.Sync,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Sync Simkl Now", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showSimklDisconnectConfirm = true },
+                                        enabled = !isSyncingSimkl,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                                    ) {
+                                        Text("Disconnect", color = PeachyColors.LiveRed)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Powered by Simkl • Favorites stay local; Simkl Watchlist stays separate.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PeachyColors.TextSecondary.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+                }
+
                 item(key = "hide_categories_card") {
                     SectionLabelRow(icon = Icons.Filled.VisibilityOff, title = "Hide Categories")
                     Spacer(modifier = Modifier.height(6.dp))
@@ -1597,6 +1774,50 @@ fun ProfilesSettingsScreen(
         }
     }
 
+
+    if (simklAuthState !is SimklAuthUiState.Idle) {
+        SimklConnectDialog(
+            authState = simklAuthState,
+            isTv = isTv,
+            onRetry = onConnectSimkl,
+            onDismiss = onCancelSimklAuth
+        )
+    }
+
+    if (showSimklDisconnectConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSimklDisconnectConfirm = false },
+            containerColor = PeachyColors.SurfaceDark,
+            title = { Text("Disconnect Simkl?", color = PeachyColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "PeachyStream will revoke your Simkl token and hide Simkl shelves. Your built-in local Favorites and watch history will stay completely intact.",
+                    color = PeachyColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSimklDisconnectConfirm = false
+                        onDisconnectSimkl()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PeachyColors.LiveRed),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                ) {
+                    Text("Disconnect", color = PeachyColors.OnPrimary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSimklDisconnectConfirm = false },
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp))
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     if (showAddDialog) {
         AddPlaylistDialog(

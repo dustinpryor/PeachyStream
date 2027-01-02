@@ -9,6 +9,10 @@ import com.peachystream.iptv.data.remote.SkipDbClient
 import com.peachystream.iptv.data.remote.TmdbApiClient
 import com.peachystream.iptv.data.remote.XtreamApiClient
 import com.peachystream.iptv.data.repository.IptvRepository
+import com.peachystream.iptv.data.simkl.AppPreferencesSimklSessionStore
+import com.peachystream.iptv.data.simkl.RoomSimklCacheStore
+import com.peachystream.iptv.data.simkl.SimklApiClient
+import com.peachystream.iptv.data.simkl.SimklSyncManager
 import com.peachystream.iptv.data.sports.SportsFeedClient
 import com.peachystream.iptv.data.sync.BackgroundSyncScheduler
 import com.peachystream.iptv.data.update.AppUpdateManager
@@ -42,6 +46,13 @@ class AppContainer(application: Application) {
     val tmdbApiClient: TmdbApiClient = TmdbApiClient(okHttpClient)
     val skipDbClient: SkipDbClient = SkipDbClient(okHttpClient, tmdbApiClient)
     val repository: IptvRepository = IptvRepository(database, okHttpClient, xtreamApiClient)
+    val simklApiClient: SimklApiClient = SimklApiClient(okHttpClient)
+    val simklSyncManager: SimklSyncManager = SimklSyncManager(
+        apiClient = simklApiClient,
+        sessionStore = AppPreferencesSimklSessionStore(preferences),
+        cacheStore = RoomSimklCacheStore(database),
+        database = database
+    )
     val sportsFeedClient: SportsFeedClient = SportsFeedClient(okHttpClient)
     val appUpdateManager: AppUpdateManager = AppUpdateManager(okHttpClient)
     val appBackupManager: AppBackupManager = AppBackupManager(appContext, database, preferences)
